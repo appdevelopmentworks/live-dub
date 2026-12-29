@@ -20,7 +20,7 @@
 
 ## 段階1　ファイルから通しで動かす（取り込みなし）
 
-- `sources/file.py`：WAV・動画（ffmpeg で 16kHz に変換）を実時間の速さで流す。
+- `sources/file.py`：WAV・動画（PyAV で 16kHz に変換）を実時間の速さで流す。
 - `vad.py`、`segmenter.py`、`asr_faster_whisper.py`、勝手な文を捨てる処理、`sentence.py`。
 - `translate.py`、`llm_ollama.py`。
 - `speak.py`、`tts_voicevox_compat.py`、`playback.py`、`pacing.py`、`lag.py`、`store.py`。
