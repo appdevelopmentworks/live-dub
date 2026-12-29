@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS utterances (
   ready_ms INTEGER, llm_start_ms INTEGER, llm_first_token_ms INTEGER, llm_end_ms INTEGER, ja_text TEXT, mode TEXT,
   tts_start_ms INTEGER, tts_end_ms INTEGER, audio_sec REAL, speed REAL, level INTEGER,
   play_start_ms INTEGER, play_end_ms INTEGER, backlog_sec_at_enqueue REAL);
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS segments_session ON segments(session_id);
 CREATE INDEX IF NOT EXISTS utterances_session ON utterances(session_id);
 """
@@ -95,6 +96,14 @@ class Store:
     def _run(self, sql: str, args: Any = ()) -> sqlite3.Cursor:
         with self._lock:
             return self._db.execute(sql, args)
+
+    def settings(self) -> dict[str, Any]:
+        """画面で変えた設定（「llm.model」の形の名前と値）。"""
+        return {r["key"]: json.loads(r["value"]) for r in self._run("SELECT * FROM settings").fetchall()}
+
+    def save_setting(self, key: str, value: Any) -> None:
+        self._run("INSERT INTO settings(key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                  (key, json.dumps(value, ensure_ascii=False)))
 
     def start_session(self, kind: str, name: str, settings: dict[str, Any], note: str = "") -> int:
         engines = [json.dumps({k: settings[s].get(k) for k in ("engine", "model", "speaker_name") if k in settings[s]},

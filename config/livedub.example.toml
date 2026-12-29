@@ -8,6 +8,11 @@ save_audio = false                 # 検証モード：取り込んだ音声を 
 [server]
 host = "127.0.0.1"                 # 127.0.0.1 以外は受け付けない
 
+[services]
+auto_start = true                  # LiveDub を開いたとき、Ollama と AivisSpeech が動いていなければ起動する
+start_timeout_sec = 90             # 起動してから、使えるようになるまで待つ秒数
+poll_sec = 2                       # 使えるようになったかを確かめる間隔
+
 [check]
 timeout_sec = 5                    # Ollama と AivisSpeech の返事を待つ秒数
 
@@ -77,9 +82,9 @@ abbreviations = ["dr.", "mr.", "mrs.", "ms.", "prof.", "st.", "vs.", "etc.", "no
 filler_words = ["okay", "ok", "right", "um", "uh", "so", "yeah", "alright"]
 
 [llm]
-engine = "ollama"                  # ollama | openai_compat
+engine = "ollama"                  # 今は ollama だけ
 base_url = "http://127.0.0.1:11434"
-model = "muse-glimmer-1.5:latest"
+model = "muse-glimmer-1.5:latest"  # 画面の「設定」で変えられる（変えた値は SQLite の settings 表に残り、ここより優先する）
 think = "auto"                     # auto（low が使えれば low、だめなら false） | low など段階名 | false | none（送らない。muse-glimmer-1.5 では訳が空になる）
 temperature = 0.2
 num_ctx = 8192
@@ -94,7 +99,7 @@ min_budget_chars = 12
 summary_budget_ratio = 0.6
 
 [tts]
-engine = "voicevox_compat"         # voicevox_compat（AivisSpeech / VOICEVOX） | openai_compat（Irodori-studio）
+engine = "voicevox_compat"         # voicevox_compat（AivisSpeech / VOICEVOX）
 base_url = "http://127.0.0.1:10101"
 speaker_name = ""                  # 画面で選ぶ。id は起動のたびに名前から引き直す
 style_name = ""

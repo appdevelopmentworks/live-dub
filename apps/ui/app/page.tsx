@@ -6,6 +6,7 @@ import { type AudioApp, type Choice, appLabel, audioApps, startCapture } from ".
 import { invoke } from "@tauri-apps/api/core";
 import { type Duck, type EngineState, fetchDuck, post, watchEngine, watchEvents } from "../lib/engine";
 import { EMPTY, reduce } from "../lib/subtitles";
+import { SetupPanel } from "./setup-panel";
 
 const FILE_KEY = "livedub.file";
 const CHOICE_KEY = "livedub.source";
@@ -105,8 +106,12 @@ export default function MainPage() {
     <main className="player">
       <header>
         <h1>LiveDub</h1>
-        <Link href="/check" className="link">疎通確認</Link>
+        <nav>
+          <Link href="/settings" className="link">設定</Link>
+          <Link href="/check" className="link">疎通確認</Link>
+        </nav>
       </header>
+      {port !== null && idle && <SetupPanel port={port} />}
       <form className="controls" onSubmit={start}>
         <label>
           <span>取り込み元</span>

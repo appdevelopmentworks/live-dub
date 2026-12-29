@@ -17,6 +17,7 @@ from pathlib import Path
 
 from .config import Config, ConfigError, load_config
 from .engines.base import EngineError
+from .settings import read_saved
 
 
 def floats(text: str) -> list[float]:
@@ -168,6 +169,7 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         config = load_config(args.config, args.set)
+        config = load_config(args.config, args.set, read_saved(config.data_dir / "livedub.sqlite"))
         if args.command == "check":
             from .check import run_checks, to_json, to_text
 

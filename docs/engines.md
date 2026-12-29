@@ -114,7 +114,6 @@
 | 種類 | 名前 | つなぎ方 | 用途 |
 |---|---|---|---|
 | TTS | VOICEVOX ENGINE | VOICEVOX 互換（:50021）。AivisSpeech と同じコード | 声の好みで |
-| TTS | Irodori-studio | OpenAI 互換の `POST /v1/audio/speech`（:50221、model `irodori-tts`）。Shin さんが 2026-12-18 に動くのを確認済み | 声を作る・まねる用途。速さは要実測 |
 | LLM | LM Studio、Muse Inference | OpenAI 互換の `/v1/chat/completions` | Ollama より速い場合の比較用 |
 | ASR | SimulStreaming | 段階5で必要なら | 遅れを詰めたいとき |
 | ASR | mlx-whisper | 段階6（Mac） | Mac で GPU を使うため |

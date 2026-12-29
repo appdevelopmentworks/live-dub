@@ -101,3 +101,32 @@ export async function post(port: number, path: string, body?: unknown): Promise<
   const data = (await res.json().catch(() => null)) as { detail?: unknown } | null;
   throw new Error(typeof data?.detail === "string" ? data.detail : `HTTP ${res.status}`);
 }
+
+async function request<T>(port: number, path: string, method = "GET", body?: unknown): Promise<T> {
+  const res = await fetch(`http://127.0.0.1:${port}/api/${path}`, {
+    method,
+    headers: body === undefined ? {} : { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = (await res.json().catch(() => null)) as { detail?: unknown } | null;
+  if (!res.ok) throw new Error(typeof data?.detail === "string" ? data.detail : `HTTP ${res.status}`);
+  return data as T;
+}
+
+/** src-tauri/src/services.rs の Service と同じ名前 */
+export type ServiceApp = "ollama" | "aivis";
+/** app が null なら、公式のアプリではないもの（つなぐ先を変えている）。起動も案内もしない */
+export type ServiceItem = { app: ServiceApp | null; name: string; running: boolean };
+export type Services = { auto_start: boolean; start_timeout_sec: number; poll_sec: number; items: ServiceItem[] };
+export type Settings = { "llm.model": string; "services.auto_start": boolean };
+export type Models = { current: string; models: { name: string; size_gb: number }[] };
+export type Trial = { model: string; results: { en: string; ja: string; sec: number; error: string }[] };
+
+export const fetchServices = (port: number) => request<Services>(port, "services");
+export const fetchSettings = (port: number) => request<Settings>(port, "settings");
+export const saveSettings = (port: number, values: Partial<Settings>) => request<Settings>(port, "settings", "PUT", values);
+export const fetchModels = (port: number) => request<Models>(port, "llm/models");
+export const tryModel = (port: number) => request<Trial>(port, "llm/try", "POST");
+
+export const startService = (service: ServiceApp) => invoke<"started" | "missing">("service_start", { service });
+export const openDownload = (service: ServiceApp) => invoke<void>("service_download", { service });

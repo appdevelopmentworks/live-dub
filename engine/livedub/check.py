@@ -11,7 +11,7 @@ import httpx
 from .config import Config
 from .cuda_libs import CudaLibraryError, preload_cublas
 from .engines.asr_faster_whisper import FasterWhisperAsr
-from .engines.base import EngineError, pick_style
+from .engines.base import EngineError, EngineUnavailable, pick_style
 from .engines.llm_ollama import OllamaLlm, choose_think
 from .engines.tts_voicevox_compat import VoicevoxCompatTts
 
@@ -73,12 +73,15 @@ def check_llm(config: Config, transport: httpx.BaseTransport | None = None) -> l
     items: list[CheckItem] = []
     try:
         items.append(CheckItem(g, "Ollama", "ok", f"版 {client.version()}"))
-        if llm["model"] not in client.model_names():
+        client.require_local()
+        if llm["model"] not in [m.name for m in client.models()]:
             return [*items, CheckItem(g, llm["model"], "fail", "モデルが入っていません", f"ollama pull {llm['model']}")]
         items.append(CheckItem(g, llm["model"], "ok", "モデルがある"))
         thinking = client.thinking()
-    except EngineError as e:
+    except EngineUnavailable as e:
         return [*items, CheckItem(g, "Ollama", "fail", str(e), "Ollama を起動してください")]
+    except EngineError as e:
+        return [*items, CheckItem(g, llm["model"], "fail", str(e), "設定で、別の翻訳モデルを選んでください")]
     finally:
         client.close()
     values = thinking.get("values", [])

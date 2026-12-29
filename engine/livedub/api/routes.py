@@ -8,6 +8,7 @@ import os
 import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Literal
 
@@ -20,7 +21,10 @@ from pydantic import BaseModel
 
 from .. import __version__
 from ..check import run_checks, to_json
-from ..config import Config
+from ..config import Config, ConfigError
+from ..engines.base import EngineError, EngineUnavailable
+from ..services import list_models, status
+from ..settings import EDITABLE, current
 from ..sources.live import decode
 from .control import Cue
 from .hub import Hub
@@ -66,6 +70,12 @@ def create_app(config: Config, manager: SessionManager | None = None, hub: Hub |
             raise HTTPException(409, str(e)) from e
         return {"ok": True}
 
+    def models() -> list[dict[str, Any]]:
+        try:
+            return [asdict(m) for m in list_models(config)]
+        except EngineError as e:
+            raise HTTPException(503, str(e)) from e
+
     @app.get("/api/health")
     def health() -> dict[str, Any]:
         return {"ok": True, "version": __version__}
@@ -104,6 +114,42 @@ def create_app(config: Config, manager: SessionManager | None = None, hub: Hub |
     def duck() -> dict[str, Any]:
         """元の音を下げる設定の初期値（画面のつまみに使う）。"""
         return {k: config["duck"][k] for k in ("enabled", "level")}
+
+    @app.get("/api/services")
+    def services() -> dict[str, Any]:
+        """Ollama と AivisSpeech が動いているか。起動するのは Rust（docs/architecture.md §3）。"""
+        return config["services"] | {"items": status(config)}
+
+    @app.get("/api/settings")
+    def settings() -> dict[str, Any]:
+        return current(config)
+
+    @app.put("/api/settings")
+    def change_settings(body: dict[str, Any]) -> dict[str, Any]:
+        if unknown := set(body) - set(EDITABLE):
+            raise HTTPException(400, f"変えられない設定です: {'、'.join(sorted(unknown))}")
+        if "llm.model" in body and body["llm.model"] not in [m["name"] for m in models()]:
+            raise HTTPException(400, f"使えないモデルです: {body['llm.model']}")
+        try:
+            manager.change_settings(body)
+        except ConfigError as e:
+            raise HTTPException(400, str(e)) from e
+        return current(config)
+
+    @app.get("/api/llm/models")
+    def llm_models() -> dict[str, Any]:
+        return {"current": config["llm"]["model"], "models": models()}
+
+    @app.post("/api/llm/try")
+    def try_llm() -> dict[str, Any]:
+        try:
+            return manager.try_llm()
+        except Busy as e:
+            raise HTTPException(409, str(e)) from e
+        except EngineUnavailable as e:
+            raise HTTPException(503, str(e)) from e
+        except EngineError as e:
+            raise HTTPException(400, str(e)) from e
 
     @app.websocket("/ws/events")
     async def events(ws: WebSocket) -> None:

@@ -38,8 +38,9 @@ CLAUDE.md と docs/ を全部読んで、段階0（土台と各エンジンの�
 
 - Windows 11（アプリ単位の録音は Windows 10 Build 20348 以降が必要）
 - NVIDIA ドライバ（CUDA 12 に対応する版。cuBLAS は `uv sync` で入る。CUDA Toolkit と cuDNN は不要。RTX 5090 で動くことを段階0で確認済み）
-- Ollama と `muse-glimmer-1.5:latest`
-- AivisSpeech（エンジンが `http://127.0.0.1:10101` で動いていること）
+- Ollama と翻訳モデル（初期値は `muse-glimmer-1.5:latest`。画面の「設定」で、Ollama に入っている別のモデルに変えられる）
+- AivisSpeech
+- Ollama と AivisSpeech は、LiveDub を開いたときに動いていなければ自動で起動する。入っていなければ、ダウンロードページを案内する
 - uv、Node.js、Rust（Tauri 2 の前提ツール一式）
 
 ## Shin さんに決めてほしいこと（仮の初期値で書いてあります）

@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -82,6 +83,9 @@ class AsrEngine(Protocol):
 class LlmEngine(Protocol):
     def warm_up(self, timeout_sec: float) -> None: ...
     def generate(self, messages: list[dict[str, str]]) -> LlmResult: ...
+    def drop(self, models: Collection[str], timeout_sec: float) -> None:
+        """前に使っていたモデルが載ったままなら、降ろす。"""
+        ...
     def close(self) -> None: ...
 
 

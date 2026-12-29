@@ -4,6 +4,7 @@ mod capture;
 mod duck;
 #[cfg(windows)]
 mod mixer;
+mod services;
 mod sessions;
 mod sidecar;
 
@@ -22,6 +23,8 @@ fn main() {
         .manage(duck::Duck::start(state))
         .invoke_handler(tauri::generate_handler![
             sidecar::engine_state,
+            services::service_start,
+            services::service_download,
             sessions::audio_apps,
             capture::capture_start,
             duck::duck_set

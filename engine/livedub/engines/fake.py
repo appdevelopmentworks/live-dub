@@ -5,7 +5,7 @@ from __future__ import annotations
 import io
 import time
 import wave
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 
 import numpy as np
 
@@ -72,10 +72,14 @@ class FakeLlm(_Fake):
         super().__init__(delay_sec, sleep)
         self.text, self.summary = text, summary
         self.messages: list[list[dict[str, str]]] = []
+        self.dropped: set[str] = set()
 
     def warm_up(self, timeout_sec: float) -> None:
         if self.error:
             raise self.error
+
+    def drop(self, models: Collection[str], timeout_sec: float) -> None:
+        self.dropped |= set(models)
 
     def generate(self, messages: list[dict[str, str]]) -> LlmResult:
         self._work()

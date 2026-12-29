@@ -7,7 +7,7 @@ def ollama(models=("muse-glimmer-1.5:latest",), thinking=None):
     def handler(request):
         return httpx.Response(200, json={
             "/api/version": {"version": "1"},
-            "/api/tags": {"models": [{"name": n} for n in models]},
+            "/api/tags": {"models": [{"name": n, "size": 1e9} for n in models]},
             "/api/show": {"thinking": thinking} if thinking else {},
         }[request.url.path])
     return httpx.MockTransport(handler)

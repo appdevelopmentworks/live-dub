@@ -38,7 +38,7 @@ PC から出ている英語の音声を、アプリ単位で直接拾い、faste
 - shell：Tauri 2（Rust）。**音の取り込み（WASAPI のプロセスループバック）とアプリの音量操作は Rust**（`wasapi` クレートと `windows` クレート）
 - ui：Next.js（App Router、`output: 'export'`）＋ TypeScript strict
 - engine：Python 3.12、**uv で管理**、FastAPI ＋ uvicorn。faster-whisper、silero-vad、httpx、sounddevice
-- 外部のローカルサービス：Ollama（翻訳）、AivisSpeech Engine（読み上げ）。どちらも別に起動しておく前提で、LiveDub は起動しているかを確かめて案内するだけ
+- 外部のローカルサービス：Ollama（翻訳）、AivisSpeech Engine（読み上げ）。LiveDub を開いたとき、動いていなければアプリを起動し、入っていなければ公式のダウンロードページを案内する（インストールは本人がする）。LiveDub を閉じても、この2つは終わらせない。Ollama のクラウドモデル（この PC の外で動くもの）は使わない
 - データ：SQLite（WAL）。セッションごとの字幕と時刻の記録
 - 開発機：Windows 11、RTX 5090。音の入力がない環境でも `--source file` で WAV を流して全体が動くようにする
 

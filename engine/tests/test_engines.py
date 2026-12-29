@@ -31,6 +31,8 @@ def test_choose_think(setting, values, expected):
 
 def ollama(config, think, lines=None, status=200, seen=None):
     def handler(request):
+        if request.url.path == "/api/tags":
+            return httpx.Response(200, json={"models": []})
         if seen is not None:
             seen.append(json.loads(request.content))
         return httpx.Response(status, text="\n".join(json.dumps(x) for x in lines or []))
@@ -65,6 +67,8 @@ def test_ollama_asks_the_model_for_think_once_when_auto(config):
 
     def handler(request):
         paths.append(request.url.path)
+        if request.url.path == "/api/tags":
+            return httpx.Response(200, json={"models": []})
         if request.url.path == "/api/show":
             return httpx.Response(200, json={"thinking": {"values": GLIMMER}})
         sent.append(json.loads(request.content)["think"])
@@ -72,7 +76,22 @@ def test_ollama_asks_the_model_for_think_once_when_auto(config):
     llm = OllamaLlm(config["llm"], transport=httpx.MockTransport(handler))
     llm.generate([])
     llm.generate([])
-    assert paths == ["/api/show", "/api/chat", "/api/chat"] and sent == ["low", "low"]
+    assert paths == ["/api/tags", "/api/show", "/api/chat", "/api/chat"] and sent == ["low", "low"]
+
+
+def test_warm_up_really_generates_and_waits_long_enough(config):
+    """載せるだけだと、最初の1回が遅いときに本番の訳が時間切れになる（docs/measurements.md）。"""
+    sent = []
+
+    def handler(request):
+        if request.url.path == "/api/tags":
+            return httpx.Response(200, json={"models": []})
+        sent.append((json.loads(request.content), request.extensions["timeout"]["read"]))
+        return httpx.Response(200, json={})
+    OllamaLlm(config["llm"], "low", httpx.MockTransport(handler)).warm_up(180)
+    (body, timeout), = sent
+    assert timeout == 180 and body["messages"] and body["think"] == "low"
+    assert body["options"]["num_predict"] == 1 and body["options"]["num_ctx"] == config["llm"]["num_ctx"]
 
 
 def test_ollama_sends_false_explicitly(config):

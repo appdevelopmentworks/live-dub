@@ -2,23 +2,36 @@
 
 from __future__ import annotations
 
+import copy
 import logging
 import threading
+import time
 from collections.abc import Callable
+from contextlib import suppress
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 from ..clock import Clock
-from ..config import Config
+from ..config import Config, set_value
 from ..engines import Engines, create_engines
 from ..engines.base import EngineError
 from ..pipeline.runner import AudioSource, Session
+from ..pipeline.translate import budget_chars, build_messages, clean_output
 from ..playback import MutePlayer, Player, SoundPlayer
 from ..sources.file import FileSource, read_audio
 from ..sources.live import LiveSource
 from ..store import Store
 
 log = logging.getLogger(__name__)
+
+
+# モデルを差し替えたときに試す文（話し言葉、長い文、数字と専門用語）
+TRY_SENTENCES = (
+    "All right, so let's take a quick look at how this actually works.",
+    "You won't even have to enter your credit card, and you'll be able to set up your account in less than 10 seconds.",
+    "In 2025, about 40 percent of the training time was spent on fine-tuning the attention layers.",
+)
 
 
 class Busy(RuntimeError):
@@ -38,10 +51,12 @@ class SessionManager:
         self._config, self._emit, self._make_engines, self._make_vad = config, emit, make_engines, make_vad
         self._lock = threading.Lock()
         self._engines: Engines | None = None
+        self._llm_model = ""  # _engines の翻訳モデル
         self._store: Store | None = None
         self._session: Session | None = None
         self._thread: threading.Thread | None = None
-        self._stopping = False
+        self._stopping = self._trying = False
+        self._old_models: set[str] = set()  # 設定を変える前の翻訳モデル（載ったままかもしれない）
         self.live: LiveSource | None = None  # アプリの音を待っている、または受け取っている入力
         self.state = "stopped"  # stopped | preparing | running
         self.gpu_lock = threading.Lock()  # 疎通確認とモデルの読み込みを重ねない
@@ -68,21 +83,25 @@ class SessionManager:
         with self._lock:
             if self._thread and self._thread.is_alive():
                 raise Busy("もう動いています")
+            if self._trying:
+                raise Busy("翻訳モデルを試しています。終わってから始めてください")
+            config = Config(copy.deepcopy(self._config.data))  # 途中で設定を変えても、効くのは次の開始から
             self.state, self._stopping, self._session, self.live = "preparing", False, None, live
-            self._thread = threading.Thread(target=self._run, args=(make_source, mute), daemon=True)
+            self._thread = threading.Thread(target=self._run, args=(make_source, mute, config), daemon=True)
             self._thread.start()
 
-    def _run(self, make_source: Callable[[], AudioSource], mute: bool) -> None:
+    def _run(self, make_source: Callable[[], AudioSource], mute: bool, config: Config) -> None:
         player: Player | None = None
         source: AudioSource | None = None
         try:
             self._emit({"type": "session", "state": "preparing"})
             source = make_source()
             clock = Clock()
-            player = MutePlayer(clock) if mute else SoundPlayer(clock, self._config["tts"]["output_device"])
-            self._engines = self._engines or self._make_engines(self._config)
-            session = Session(self._config, self._engines, source, self._make_vad(), player, self.store, clock, self._emit)
+            player = MutePlayer(clock) if mute else SoundPlayer(clock, config["tts"]["output_device"])
+            self._engines = self._engines_for(config)
+            session = Session(config, self._engines, source, self._make_vad(), player, self.store, clock, self._emit)
             with self.gpu_lock:
+                self._drop_old_models(self._engines, config)
                 session.prepare()
             with self._lock:
                 if self._stopping:
@@ -102,6 +121,70 @@ class SessionManager:
             with self._lock:
                 self._session, self.state, self.live = None, "stopped", None
             self._emit({"type": "session", "state": "stopped"})
+
+    def _engines_for(self, config: Config) -> Engines:
+        """前のセッションのエンジンを使い回す。翻訳モデルが変わっていれば、翻訳だけ作り直す。"""
+        if self._engines is None or self._llm_model != config["llm"]["model"]:
+            made = self._make_engines(config)
+            if self._engines is not None:
+                self._engines.llm.close()
+                made.tts.close()
+                made = replace(self._engines, llm=made.llm)
+            self._engines, self._llm_model = made, config["llm"]["model"]
+        return self._engines
+
+    def _drop_old_models(self, engines: Engines, config: Config) -> None:
+        """前の翻訳モデルを GPU から降ろす。Ollama が落ちているなら、降ろすものはない。"""
+        with self._lock:
+            old, self._old_models = self._old_models - {config["llm"]["model"]}, set()
+        if old:
+            with suppress(EngineError):
+                engines.llm.drop(old, config["bench"]["load_timeout_sec"])
+
+    def change_settings(self, values: dict[str, Any]) -> None:
+        """設定を変えて保存する。1つでも変えられないものがあれば、どれも変えない。"""
+        trial = copy.deepcopy(self._config.data)
+        for key, value in values.items():
+            set_value(trial, key, value)
+        store = self.store
+        with self._lock:
+            if trial["llm"]["model"] != self._config["llm"]["model"]:
+                self._old_models.add(self._config["llm"]["model"])
+            for key, value in values.items():
+                store.save_setting(key, value)
+                set_value(self._config.data, key, value)
+
+    def try_llm(self) -> dict[str, Any]:
+        """いまの翻訳モデルで、決まった文を訳してみる。"""
+        with self._lock:
+            if self._trying or (self._thread and self._thread.is_alive()):
+                raise Busy("動いている間は試せません。停止してから試してください")
+            self._trying = True
+            config = Config(copy.deepcopy(self._config.data))
+        engines = None
+        try:
+            engines, llm = self._make_engines(config), config["llm"]
+            results = []
+            with self.gpu_lock:
+                self._drop_old_models(engines, config)
+                engines.llm.warm_up(config["bench"]["load_timeout_sec"])
+                for en in TRY_SENTENCES:
+                    sec = len(en.split()) / config["bench"]["en_words_per_sec"]
+                    messages = build_messages(en, budget_chars(sec, config["tts"]["base_speed"], llm), llm,
+                                              glossary=config.data.get("glossary", []))
+                    start, ja, error = time.perf_counter(), "", ""
+                    try:
+                        ja = clean_output(engines.llm.generate(messages).text)
+                        error = "" if ja else "訳が空でした"
+                    except EngineError as e:
+                        error = str(e)
+                    results.append({"en": en, "ja": ja, "sec": time.perf_counter() - start, "error": error})
+            return {"model": llm["model"], "results": results}
+        finally:
+            if engines:
+                engines.close()
+            with self._lock:
+                self._trying = False
 
     def _running(self) -> Session:
         with self._lock:

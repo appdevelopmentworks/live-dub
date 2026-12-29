@@ -30,7 +30,7 @@ flowchart LR
 | shell | Tauri 2（Rust） | ウィンドウ（メイン・字幕の小窓）、engine の起動・監視・終了、**音の取り込み**、**アプリの音量操作（ダッキングと復元）**、全体のショートカット |
 | ui | Next.js（App Router、`output: 'export'`）＋ TypeScript | 画面 |
 | engine | Python 3.12、uv 管理、FastAPI ＋ uvicorn | 区切り、文字起こし、翻訳、読み上げの順番待ち、再生、遅れの制御、記録 |
-| 外部のローカルサービス | Ollama（:11434）、AivisSpeech Engine（:10101） | 翻訳と音声合成。LiveDub は起動しない（本人が起動しておく）。起動しているかを確かめて案内する |
+| 外部のローカルサービス | Ollama（:11434）、AivisSpeech Engine（:10101） | 翻訳と音声合成。LiveDub を開いたとき、動いていなければアプリを起動する（§3）。起動しているかを確かめて案内する |
 | データ | SQLite（WAL）。`data/livedub.sqlite` 1つ | 設定、セッション、文、時刻 |
 
 ネットワークは 127.0.0.1 のみ。
@@ -65,6 +65,7 @@ live-dub/
 │  │     │  │  ├─ win_process.rs # プロセスループバック（include / exclude）
 │  │     │  │  └─ resample.rs    # 48kHz → 16kHz、ステレオ → モノラル
 │  │     │  ├─ sessions.rs       # 音を出しているアプリの一覧（IAudioSessionManager2）
+│  │     │  ├─ services.rs       # Ollama と AivisSpeech のアプリを探して起動する
 │  │     │  ├─ mixer.rs          # Windows の音量ミキサーを読む・変える
 │  │     │  ├─ duck.rs           # 音量を下げる・戻す・異常終了後の復元
 │  │     │  └─ hotkeys.rs
@@ -79,6 +80,8 @@ live-dub/
 │  ├─ livedub/
 │  │  ├─ main.py                 # 起動引数、サーバーの起動（PORT= を出す）
 │  │  ├─ config.py               # 設定の読み込み。127.0.0.1 以外の接続先を拒否
+│  │  ├─ services.py             # Ollama と AivisSpeech が動いているか
+│  │  ├─ settings.py             # 画面で変えられる設定
 │  │  ├─ check.py                # 疎通確認（CLI と /api/check で共用）
 │  │  ├─ bench.py                # エンジン単体の速さ（measurement.md M2）
 │  │  ├─ report.py               # セッションの遅れと内訳（M1）を文字で出す
@@ -104,7 +107,6 @@ live-dub/
 │  │  │  ├─ llm_ollama.py
 │  │  │  ├─ llm_openai_compat.py # LM Studio など
 │  │  │  ├─ tts_voicevox_compat.py  # AivisSpeech と VOICEVOX
-│  │  │  ├─ tts_openai_compat.py    # Irodori-studio の /v1/audio/speech
 │  │  │  └─ fake.py              # テスト用の偽物
 │  │  ├─ playback.py             # sounddevice で再生、再生開始・終了の通知
 │  │  ├─ store.py                # SQLite
@@ -124,6 +126,13 @@ live-dub/
 2. Tauri が engine を子プロセスとして起動（開発時は `uv run livedub-engine --port 0`）。engine は使ったポートを標準出力の1行目に `PORT=xxxxx` で出す（ログは標準エラー）。`uv run` では engine の本体が LiveDub の孫になるので、Windows のジョブオブジェクトに入れ、LiveDub が終わったら（強制終了でも）全部まとめて終わるようにする。窓を閉じて 5 秒たっても本体が終わらなければ、元の音量に戻し、engine を止めて自分で終わる。
 3. engine が `check` を走らせる：GPU、faster-whisper のモデルの読み込み、Ollama（`/api/tags`、`/api/show`）、AivisSpeech（`/speakers`）。結果を画面に出す。
 4. 本人が取り込み元のアプリを選んで「開始」を押すと、Rust が取り込みを始め、engine の `/ws/audio` に音を送る。
+
+**Ollama と AivisSpeech の起動：** 画面が engine の `GET /api/services` で動いているかを確かめ、動いていなければ Tauri のコマンド `service_start` で Rust に起動してもらう。
+
+- 起動するのは engine ではなく Rust。engine の子プロセスは、LiveDub を閉じると全部まとめて終わるため。さらに、エクスプローラーに渡して起動し、LiveDub と切り離す。どちらも他のアプリが使っているかもしれないので、LiveDub を閉じても終わらせない。
+- 探す場所は、Windows の「インストールされているアプリ」の記録、次に `%LOCALAPPDATA%\Programs`。
+- 入っていなければ `service_download` で公式のダウンロードページを開く。開けるのは決まった2つのページだけ。
+- つなぐ先のポートが公式のもの（11434、10101）でなければ、別のソフトを使っているとみなし、起動も案内もしない。
 
 ## 4. Rust と engine のやりとり
 
@@ -171,7 +180,10 @@ WebSocket `/ws/events`。JSON。
 |---|---|---|
 | GET | `/api/health` | 生きているか |
 | GET | `/api/check` | 疎通確認の結果 |
-| GET/PUT | `/api/settings` | 設定 |
+| GET/PUT | `/api/settings` | 画面で変えられる設定（いまは `llm.model` と `services.auto_start`） |
+| GET | `/api/services` | Ollama と AivisSpeech が動いているか |
+| GET | `/api/llm/models` | 翻訳に使えるモデル（この PC の外で動くものと、文章を作れないものは除く） |
+| POST | `/api/llm/try` | いまの翻訳モデルで、決まった3文を訳してみる（動いている間は 409） |
 | GET | `/api/tts/speakers` | 話者とスタイルの一覧 |
 | POST | `/api/tts/preview` | 選んだ声で試しに読む |
 | GET/PUT | `/api/glossary` | 用語集 |
@@ -228,7 +240,9 @@ CREATE TABLE ratings (         -- 訳の評価（measurement.md）
 );
 ```
 
-段階1で作ったのは `sessions`・`segments`・`utterances` の3つ。`settings`・`glossary`・`ratings` は、それを使う画面を作る段階4で足す（それまで設定と用語集は toml だけに置き、使った設定はセッションごとに `settings_json` に写す）。
+いまあるのは `sessions`・`segments`・`utterances`・`settings`。`glossary`・`ratings` は、それを使う画面を作る段階4で足す（それまで用語集は toml だけに置く）。使った設定はセッションごとに `settings_json` に写す。
+
+設定は、toml の初期値、`settings` 表（画面で変えたもの）、コマンドの `--set` の順に重ねる。動いている間に変えた設定は、次の開始から効く。翻訳モデルを変えたら、前のモデルは次に使うときに GPU から降ろす。
 
 時刻はすべて engine の単調時計をセッション開始からの ms に直した値。壁時計（ISO 時刻）は sessions にだけ持つ。
 

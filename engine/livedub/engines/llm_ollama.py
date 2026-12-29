@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import time
+from collections.abc import Collection
+from dataclasses import dataclass
 from typing import Any
 
 import httpx
@@ -11,6 +13,17 @@ import httpx
 from .base import EngineError, EngineUnavailable, LlmResult
 
 NOT_RUNNING = "Ollama につながりません。Ollama を起動してください"
+
+
+@dataclass(frozen=True)
+class ModelInfo:
+    name: str
+    size_gb: float
+
+
+def is_remote(tag: dict[str, Any]) -> bool:
+    """Ollama のクラウドのモデル。Ollama を通して、文が外のサーバーに送られる。"""
+    return bool(tag.get("remote_host") or tag.get("remote_model"))
 
 
 def choose_think(setting: str, values: list[Any]) -> str | bool | None:
@@ -35,7 +48,8 @@ class OllamaLlm:
     def __init__(self, llm: dict[str, Any], think: str | bool | None = "auto",
                  transport: httpx.BaseTransport | None = None):
         """think が "auto" なら、最初に使うときに設定とモデルから決める（起動時に Ollama が落ちていてもよい）。"""
-        self._cfg = llm
+        self._cfg = dict(llm)  # 動いている間に設定が変わっても、作ったときのモデルを使い続ける
+        self._is_local = False
         self._think = think
         # read の制限は「次のかたまりが届くまで」なので、最初のトークン待ちの打ち切りになる
         self._client = httpx.Client(base_url=llm["base_url"], transport=transport, trust_env=False,
@@ -54,27 +68,39 @@ class OllamaLlm:
     def version(self) -> str:
         return self._request("GET", "/api/version")["version"]
 
-    def model_names(self) -> list[str]:
-        return [m["name"] for m in self._request("GET", "/api/tags")["models"]]
+    def models(self) -> list[ModelInfo]:
+        """翻訳に使えるモデル。この PC の外で動くものと、文章を作れないもの（埋め込み用など）は除く。"""
+        return [ModelInfo(m["name"], round(m["size"] / 1e9, 1)) for m in self._tags()
+                if not is_remote(m) and "completion" in m.get("capabilities", ["completion"])]
+
+    def _tags(self) -> list[dict[str, Any]]:
+        return self._request("GET", "/api/tags")["models"]
+
+    def require_local(self) -> None:
+        """モデルがこの PC の外で動くものなら、文を送る前にやめる。"""
+        if not self._is_local:
+            if any(m["name"] == self._cfg["model"] and is_remote(m) for m in self._tags()):
+                raise EngineError(f"{self._cfg['model']} はこの PC の外で動くモデルなので使えません。別のモデルを選んでください")
+            self._is_local = True
+
+    def _loaded(self) -> set[str]:
+        return {m["name"] for m in self._request("GET", "/api/ps")["models"]}
 
     def is_loaded(self) -> bool:
-        return any(m["name"] == self._cfg["model"] for m in self._request("GET", "/api/ps")["models"])
+        return self._cfg["model"] in self._loaded()
 
     def thinking(self) -> dict[str, Any]:
         """モデルが受け付ける think の値と既定値。考えないモデルなら空。"""
         return self._request("POST", "/api/show", json={"model": self._cfg["model"]}).get("thinking") or {}
 
     def warm_up(self, timeout_sec: float) -> None:
-        """モデルを載せる。messages が空の呼び出しは、読み込みだけして返る。"""
-        self._request("POST", "/api/chat", timeout=timeout_sec, json={
-            "model": self._cfg["model"], "messages": [], "stream": False,
-            "keep_alive": self._cfg["keep_alive"], "options": {"num_ctx": self._cfg["num_ctx"]}})
+        """モデルを載せ、1トークンだけ作らせる。載せるだけだと、最初の1回が遅いときに本番の訳が時間切れになる。"""
+        self.require_local()
+        body = self._body([{"role": "user", "content": "Hello."}])
+        body["options"]["num_predict"] = 1
+        self._request("POST", "/api/chat", timeout=timeout_sec, json=body | {"stream": False})
 
-    def unload(self, timeout_sec: float) -> None:
-        self._request("POST", "/api/chat", timeout=timeout_sec, json={
-            "model": self._cfg["model"], "messages": [], "stream": False, "keep_alive": 0})
-
-    def generate(self, messages: list[dict[str, str]]) -> LlmResult:
+    def _body(self, messages: list[dict[str, str]]) -> dict[str, Any]:
         c = self._cfg
         if self._think == "auto":
             self._think = choose_think(c["think"], self.thinking().get("values", []))
@@ -84,6 +110,24 @@ class OllamaLlm:
         }
         if self._think is not None:
             body["think"] = self._think
+        return body
+
+    def unload(self, timeout_sec: float) -> None:
+        self._unload(self._cfg["model"], timeout_sec)
+
+    def drop(self, models: Collection[str], timeout_sec: float) -> None:
+        # 載っていないモデルに keep_alive = 0 を送ると、わざわざ載せてから降ろすので、先に確かめる
+        for name in self._loaded() & set(models) if models else ():
+            self._unload(name, timeout_sec)
+
+    def _unload(self, model: str, timeout_sec: float) -> None:
+        self._request("POST", "/api/chat", timeout=timeout_sec, json={
+            "model": model, "messages": [], "stream": False, "keep_alive": 0})
+
+    def generate(self, messages: list[dict[str, str]]) -> LlmResult:
+        c = self._cfg
+        self.require_local()
+        body = self._body(messages)
         start = time.perf_counter()
         first_token = first_text = None
         text, thinking_chars, last = [], 0, {}
