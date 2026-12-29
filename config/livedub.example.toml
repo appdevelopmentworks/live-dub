@@ -5,6 +5,21 @@
 data_dir = "data"
 save_audio = false                 # 検証モード：取り込んだ音声を WAV で保存する
 
+[server]
+host = "127.0.0.1"                 # 127.0.0.1 以外は受け付けない
+
+[check]
+timeout_sec = 5                    # Ollama と AivisSpeech の返事を待つ秒数
+
+[bench]
+asr_samples = 20                   # 区切りの長さごとに測る回数
+en_words_per_sec = 2.5             # 英語の文から音の長さを見積もる（目安の字数の計算用）
+load_timeout_sec = 180             # Ollama のモデルを載せるのを待つ秒数
+tts_edge_sentences = 10            # 前後の無音の設定を比べる文の数
+tts_listen_sentences = 10          # 聞き比べ用に WAV を残す文の数
+all_duration_sec = 20              # bench all で3つを同時に動かす秒数
+vram_poll_sec = 0.1
+
 [capture]
 mode = "process_include"           # process_include | process_exclude | file
 target_process = ""                # 最後に選んだアプリの実行ファイル名（例 "chrome.exe"）。画面で選ぶ
@@ -55,7 +70,7 @@ filler_words = ["okay", "ok", "right", "um", "uh", "so", "yeah", "alright"]
 engine = "ollama"                  # ollama | openai_compat
 base_url = "http://127.0.0.1:11434"
 model = "muse-glimmer-1.5:latest"
-think = "auto"                     # auto（low が使えれば low、だめなら false） | low | false | none（送らない）
+think = "auto"                     # auto（low が使えれば low、だめなら false） | low など段階名 | false | none（送らない。muse-glimmer-1.5 では訳が空になる）
 temperature = 0.2
 num_ctx = 8192
 num_predict = 200
@@ -78,6 +93,7 @@ pre_phoneme_length = 0.05          # 要確認: AivisSpeech で効くか
 post_phoneme_length = 0.05
 intonation_scale = 1.0
 tempo_dynamics_scale = 1.0
+timeout_sec = 30                   # 1文の合成を待つ秒数
 prefetch = 1
 gap_ms = 120
 output_device = ""                 # 空なら既定の出力
