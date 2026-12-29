@@ -215,9 +215,11 @@ CREATE TABLE ratings (         -- 訳の評価（measurement.md）
 | 載せるもの | 目安 | 根拠・備考 |
 |---|---|---|
 | muse-glimmer-1.5（Ollama） | 19.3GB（実測） | 文脈の長さ（`num_ctx`）8192 のとき |
-| faster-whisper large-v3（float16） | 4.1GB（実測の最大） | `int8_float16` で 2.3GB、`large-v3-turbo` で 2.2GB |
-| AivisSpeech Engine（GPU モード） | 小さい | Windows では DirectML。CPU モードでも速さが足りるなら CPU にして GPU を空ける |
+| faster-whisper large-v3（float16） | 3.7GB（実測の最大） | `int8_float16` で 2.7GB、`large-v3-turbo` で 2.1GB |
+| AivisSpeech Engine | 0（CPU モード） | CPU モードで足りた（1文 0.5 秒）。GPU モード（DirectML）は同時に動かしたときの最大が 1.4GB 増える |
 | Windows・ブラウザなど | 3.1GB（段階0の時点の実測） | 開いているアプリで変わる |
+
+3つ同時の実測の最大は 26.8GB で、収まる（`docs/measurements.md`）。
 
 足りないときの順番：① `num_ctx` をさらに絞る ② faster-whisper を `large-v3-turbo` や `int8_float16` にする ③ AivisSpeech を CPU モードにする。どれにしたかは `docs/measurements.md` に残す。
 

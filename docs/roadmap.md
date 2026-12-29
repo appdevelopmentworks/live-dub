@@ -67,7 +67,7 @@ M1 で目標に届かなかった区間から順に手を打つ。候補：
 - 文字起こし：large-v3-turbo、`beam_size` を 5 → 1〜3。
 - 保留：`hold_max_sec` を 2.0 → 1.2 秒。
 - 翻訳：考える量を減らす（`think: false` は効かない。engines.md L1）、プロンプトを短く、文脈を 3 → 1 組、LM Studio や Muse Inference と比べる。
-- 合成：AivisSpeech を GPU モード、先読みを 2 つに。
+- 合成：先読みを 2 つに。合成した音の頭の無音（約 0.2 秒）を切る。GPU モードは同時のとき 0.1 秒しか縮まらない（段階0の実測）。
 - ASR の方式：SimulStreaming を ASR エンジンとして足して比べる（engines.md §2）。
 
 **確かめること：** 変えるたびに M1 を測り、pipeline.md §11 に前後の数字を残す。

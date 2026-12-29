@@ -9,10 +9,10 @@
 ```
 英語の文が話し終わる（src_end）
   ├─ 無音を待って区切る ............ 0.5 秒（silence_end_ms）
-  ├─ 文字起こし ...................... 0.2〜0.5 秒の見込み（要実測）
+  ├─ 文字起こし ...................... 0.2〜0.3 秒（翻訳と重なると 0.9 秒。段階0の実測）
   ├─ 文として確定（保留があれば） .. 0〜2.0 秒（hold_max_sec）
-  ├─ 翻訳 ............................ 0.3〜1.0 秒の見込み（要実測）
-  ├─ 音声の合成（1文目） ............ 0.2〜0.8 秒の見込み（要実測）
+  ├─ 翻訳 ............................ 0.9〜1.1 秒（段階0の実測）
+  ├─ 音声の合成（1文目） ............ 0.5 秒（段階0の実測、CPU モード）
   └─ 読み上げ開始（play_start）
 ```
 
@@ -176,8 +176,8 @@ system の最後に次を足し、`budget` を通常の 6 割にする。
 POST /audio_query?speaker={style_id}&text={訳}
   → 返ってきた AudioQuery に次を上書き
      speedScale        = いまの読む速さ（初期値 1.25）
-     prePhonemeLength  = 0.05   # 要確認: AivisSpeech で効くか
-     postPhonemeLength = 0.05   # 要確認: 同上
+     prePhonemeLength  = 0.05   # 効く。ただし 0 でも約 0.18 秒の無音が残る
+     postPhonemeLength = 0.05   # 効く。ただし 0 でも約 0.21 秒の無音が残る
      intonationScale   = 1.0    # AivisSpeech では「感情の強さ」の意味
      tempoDynamicsScale= 1.0    # AivisSpeech だけの項目
 POST /synthesis?speaker={style_id}   body: AudioQuery

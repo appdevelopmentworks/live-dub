@@ -37,6 +37,7 @@
   - **cuDNN は不要**（CTranslate2 4.6.3 以降。faster-whisper の README は「必要」のまま）。Blackwell 向けのビルドは 4.9.1 から。
   - 要るのは cuBLAS 12 だけ。`nvidia-cublas-cu12` で入れる。12.9.3.13 には Windows 用がないので 12.9.2.10 に固定。CTranslate2 が見つけられるよう、絶対パスで先に読み込む（`cuda_libs.py`）。
   - PyAV 19 では音声ファイルを読めない（`metadata_errors` が無くなった）ので `av<19` に固定。
+- **A2（解決、2026-12-29）：** large-v3・float16 で、5 秒の区切りが 0.18 秒、8 秒が 0.26 秒、VRAM は最大 3.7GB。ただし翻訳と重なると 5 秒の区切りが 0.87 秒になる（`docs/measurements.md`）。
 - 無音1秒を渡すと「Thank you.」を返した。`docs/pipeline.md` §4.1 の「捨てる」処理は必ず要る。
 - 流しながらの文字起こしの代表的なやり方は2つ。
   - **whisper_streaming（LocalAgreement）**：同じ文字が2回続けて出たら確定させる方式。faster-whisper を推奨の裏方にしている。長い話で約 3.3 秒の遅れと報告されている。作者は「2025 年には古くなりつつあり、SimulStreaming に置き換わる」と書いている。
@@ -48,8 +49,7 @@
 
 | # | 何を | どう確かめるか | 段階 |
 |---|---|---|---|
-| A2 | large-v3 の float16 で、5 秒・8 秒の区切りの文字起こしにかかる時間と VRAM。**仮の値：0.24 秒・0.33 秒、4.1GB**（合成音声。`docs/measurements.md`） | 実際の講座の音で M2 | 0 |
-| A3 | large-v3-turbo、distil 系のモデルとの速さと精度の差 | measurement の M4 | 2 |
+| A3 | large-v3-turbo、distil 系のモデルとの精度の差（速さは測った。turbo は 5 秒の区切りで 0.06 秒、翻訳と重なって 0.24 秒） | measurement の M4 | 2 |
 | A4 | ライブキャプションとの精度の差（公開の比較は見つからなかった） | measurement の M4 | 2 |
 
 出典：GitHub ufal/whisper_streaming、ufal/SimulStreaming、論文「Turning Whisper into Real-Time Transcription System」（arXiv 2307.14743）。
@@ -72,6 +72,7 @@
   - 送らないと既定の `xhigh` になり、`num_predict 200` では考えるだけで使い切って訳が空になった。**必ず `low` を送る。**
   - `num_predict` には考えた分も数えられる。
 - **L2（解決、2026-12-29）：** `low` で 50 文を訳し、1文の終わりまで中央値 0.92 秒、9割 1.22 秒、約 200 トークン／秒。訳の1文字目まで 0.88 秒なので、時間の大半は考えている時間。
+- **L4（解決、2026-12-29）：** faster-whisper（large-v3・float16）と AivisSpeech も動かして最大 26.8GB（他のアプリの約 3GB を含む）。AivisSpeech を GPU モードにすると 28.2GB。
 - 載せると VRAM が 19.3GB 増える（`num_ctx 8192`）。`/api/ps` の `size_vram` は 3.3GB と出て当てにならない。
 
 **要確認**
@@ -79,7 +80,6 @@
 | # | 何を | どう確かめるか | 段階 |
 |---|---|---|---|
 | L3 | 考えないモデルや、考える量を減らす別の方法と、`low` との速さと訳の質の差（`false` は効かない。L1） | measurement の M5 | 4 |
-| L4 | faster-whisper と同時に載せたときの VRAM | `livedub-engine bench all` | 0 |
 
 出典：SmartScope「Muse Glimmer 1.5」（Meta の 2026-12-18 の研究ブログを要約した記事）、Ollama ドキュメント「Thinking」。
 
@@ -95,16 +95,17 @@
 - `--use_gpu` で GPU モード（Windows は DirectML）。内蔵 GPU だけの PC は CPU のほうが速いことが多い。
 - 1人が普通の PC で使う前提の作りで、大量の同時要求向けではない。
 - エンジン自体には流しながら合成する機能はない（ストリーミングは Aivis Cloud API の機能）。
+- **T2（解決、2026-12-29）：** `prePhonemeLength` / `postPhonemeLength` は効く（既定 0.1）。ただし 0 にしても、頭に約 0.18 秒、終わりに約 0.21 秒の無音が元から入っている。
+- **T3（解決、2026-12-29）：** 20〜40 字の1文の合成は、1.25 倍のとき CPU モード 0.51 秒、GPU モード 0.33 秒。
+- 同じ文でも、合成するたびに長さが少し変わる（5 回で 3.75〜3.83 秒）。
 - Shin さんの読み間違い比較（2026-12-20）では、AivisSpeech は誤読が少なかった。
 
 **要確認**
 
 | # | 何を | どう確かめるか | 段階 |
 |---|---|---|---|
-| T1 | `speedScale` が効くか、1.5 倍で聞き取れるか | 同じ文を 1.0 / 1.25 / 1.5 倍で作って聞く。音の長さを測る | 0 |
-| T2 | `prePhonemeLength` / `postPhonemeLength` が効くか | 0.05 と既定値で音の長さを比べる | 0 |
-| T3 | 1文（20〜40字）の合成にかかる時間（CPU モードと GPU モード） | measurement の M2 | 0 |
-| T4 | 日本語の字数あたりの読み上げ時間（`ja_chars_per_sec` を決めるため） | 50 文を 1.0 倍で作り、字数と秒数から求める | 4 |
+| T1 | 1.5 倍で聞き取れるか（`speedScale` が効くことは確認済み） | 同じ文を 1.0 / 1.25 / 1.5 倍で作って聞く | 0 |
+| T4 | 日本語の字数あたりの読み上げ時間（`ja_chars_per_sec` を決めるため）。仮の値：話者 morioki で 5.95 字／秒 | 50 文を 1.0 倍で作り、字数と秒数から求める | 4 |
 
 ## 5. 予備のエンジン
 
