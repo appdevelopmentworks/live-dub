@@ -45,3 +45,48 @@ export async function fetchCheck(port: number, signal: AbortSignal): Promise<Che
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return (await res.json()) as CheckResult;
 }
+
+/** engine/livedub/pipeline/runner.py が送るもの（使うものだけ） */
+export type EngineEvent =
+  | { type: "session"; state: "preparing" | "running" | "stopped" }
+  | { type: "partial"; text: string }
+  | { type: "source"; id: number; text: string; start_ms: number; filler: boolean }
+  | { type: "translation"; id: number; text: string; mode: "full" | "summary" | "untranslated"; message?: string }
+  | { type: "speaking"; event: "start" | "end" | "skipped" | "unspoken"; id: number; speed: number | null }
+  | { type: "lag"; median_sec: number; backlog_sec: number; sections: Record<string, number> }
+  | { type: "status"; engine: "llm" | "tts"; ok: boolean; message: string }
+  | { type: "error"; message: string };
+
+/** 切れたら1秒ごとにつなぎ直す。戻り値を呼ぶとやめる。 */
+export function watchEvents(port: number, onEvent: (e: EngineEvent) => void): () => void {
+  let active = true;
+  let ws: WebSocket | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const open = () => {
+    ws = new WebSocket(`ws://127.0.0.1:${port}/ws/events`);
+    ws.onmessage = (m) => {
+      if (active) onEvent(JSON.parse(String(m.data)) as EngineEvent);
+    };
+    ws.onclose = () => {
+      if (active) timer = setTimeout(open, 1000);
+    };
+  };
+  open();
+  return () => {
+    active = false;
+    clearTimeout(timer);
+    ws?.close();
+  };
+}
+
+/** 失敗したら、画面に出せる文を投げる。 */
+export async function post(port: number, path: string, body?: unknown): Promise<void> {
+  const res = await fetch(`http://127.0.0.1:${port}/api/${path}`, {
+    method: "POST",
+    headers: body === undefined ? {} : { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (res.ok) return;
+  const data = (await res.json().catch(() => null)) as { detail?: unknown } | null;
+  throw new Error(typeof data?.detail === "string" ? data.detail : `HTTP ${res.status}`);
+}
