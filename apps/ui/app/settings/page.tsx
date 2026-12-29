@@ -101,6 +101,16 @@ export default function SettingsPage() {
       </section>
 
       <section>
+        <h2>読み上げの音声</h2>
+        <label className="check">
+          <input type="checkbox" checked={settings?.["voice.save"] ?? false} disabled={!settings}
+            onChange={(e) => void save({ "voice.save": e.target.checked })} />
+          <span>読み上げの音声を保存する</span>
+        </label>
+        <p className="detail">次に「開始」を押したときから、読み上げた文を1つずつ WAV で保存します。停止すると、読み上げた時刻どおりに並べて1本の WAV に書き出せます。保存先はこの PC の中だけです。</p>
+      </section>
+
+      <section>
         <h2>起動</h2>
         <label className="check">
           <input type="checkbox" checked={settings?.["services.auto_start"] ?? false} disabled={!settings}

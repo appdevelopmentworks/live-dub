@@ -19,6 +19,7 @@ from ..engines.base import EngineError
 from ..pipeline.runner import AudioSource, Session
 from ..pipeline.translate import budget_chars, build_messages, clean_output
 from ..playback import MutePlayer, Player, SoundPlayer
+from ..recording import Exported, export_voice
 from ..sources.file import FileSource, read_audio
 from ..sources.live import LiveSource
 from ..store import Store
@@ -57,6 +58,8 @@ class SessionManager:
         self._thread: threading.Thread | None = None
         self._stopping = self._trying = False
         self._old_models: set[str] = set()  # 設定を変える前の翻訳モデル（載ったままかもしれない）
+        self.voice: dict[str, Any] | None = None  # 直前のセッションで保存した読み上げの音声（画面への知らせと同じ形）
+        self._export_lock = threading.Lock()
         self.live: LiveSource | None = None  # アプリの音を待っている、または受け取っている入力
         self.state = "stopped"  # stopped | preparing | running
         self.gpu_lock = threading.Lock()  # 疎通確認とモデルの読み込みを重ねない
@@ -87,12 +90,14 @@ class SessionManager:
                 raise Busy("翻訳モデルを試しています。終わってから始めてください")
             config = Config(copy.deepcopy(self._config.data))  # 途中で設定を変えても、効くのは次の開始から
             self.state, self._stopping, self._session, self.live = "preparing", False, None, live
+            self.voice = None
             self._thread = threading.Thread(target=self._run, args=(make_source, mute, config), daemon=True)
             self._thread.start()
 
     def _run(self, make_source: Callable[[], AudioSource], mute: bool, config: Config) -> None:
         player: Player | None = None
         source: AudioSource | None = None
+        session: Session | None = None
         try:
             self._emit({"type": "session", "state": "preparing"})
             source = make_source()
@@ -120,6 +125,11 @@ class SessionManager:
                 player.close()
             with self._lock:
                 self._session, self.state, self.live = None, "stopped", None
+                if session and session.saved_voices:
+                    self.voice = {"type": "voice", "session": session.id, "count": session.saved_voices}
+                voice = self.voice
+            if voice:
+                self._emit(voice)
             self._emit({"type": "session", "state": "stopped"})
 
     def _engines_for(self, config: Config) -> Engines:
@@ -185,6 +195,13 @@ class SessionManager:
                 engines.close()
             with self._lock:
                 self._trying = False
+
+    def export_voice(self, session_id: int) -> Exported:
+        with self._lock:
+            if self.state != "stopped":
+                raise Busy("動いている間は書き出せません。停止してから試してください")
+        with self._export_lock:
+            return export_voice(self._config, self.store, session_id)
 
     def _running(self) -> Session:
         with self._lock:

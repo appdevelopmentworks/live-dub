@@ -7,6 +7,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { type Duck, type EngineState, fetchDuck, post, watchEngine, watchEvents } from "../lib/engine";
 import { EMPTY, reduce } from "../lib/subtitles";
 import { SetupPanel } from "./setup-panel";
+import { VoicePanel } from "./voice-panel";
 
 const FILE_KEY = "livedub.file";
 const CHOICE_KEY = "livedub.source";
@@ -162,6 +163,7 @@ export default function MainPage() {
         <div><dt>たまり</dt><dd>{view.backlogSec === null ? "–" : `${view.backlogSec.toFixed(1)} 秒`}</dd></div>
         <div><dt>速さ</dt><dd>{view.speed === null ? "–" : `${view.speed.toFixed(2)} 倍`}</dd></div>
       </dl>
+      {port !== null && idle && view.voice && <VoicePanel key={view.voice.session} port={port} {...view.voice} />}
       {problems.map((p) => <p key={p} className="message fail" role="alert">{p}</p>)}
       <div className="history" ref={list} tabIndex={0} aria-label="字幕の履歴"
         onScroll={(e) => {

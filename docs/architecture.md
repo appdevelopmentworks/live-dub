@@ -81,6 +81,7 @@ live-dub/
 │  │  ├─ main.py                 # 起動引数、サーバーの起動（PORT= を出す）
 │  │  ├─ config.py               # 設定の読み込み。127.0.0.1 以外の接続先を拒否
 │  │  ├─ services.py             # Ollama と AivisSpeech が動いているか
+│  │  ├─ recording.py            # 読み上げた音声の保存と、1本の WAV への書き出し
 │  │  ├─ settings.py             # 画面で変えられる設定
 │  │  ├─ check.py                # 疎通確認（CLI と /api/check で共用）
 │  │  ├─ bench.py                # エンジン単体の速さ（measurement.md M2）
@@ -117,7 +118,7 @@ live-dub/
 │  ├─ wer.py                     # 単語誤り率の計算
 │  └─ bench_sentences_{en,ja}.txt  # bench 用の文（各 50 文）
 ├─ samples/                      # 検証用の音声と正解の字幕（git に入れない。置き場所だけ）
-└─ data/                         # git に入れない
+└─ data/                         # git に入れない。読み上げの音声は sessions/番号/tts/ と sessions/番号/voice.wav
 ```
 
 ## 3. プロセスと起動の順番
@@ -170,7 +171,7 @@ WebSocket `/ws/events`。JSON。
 | `status` | 各エンジンの状態、GPU メモリ |
 | `error` | エラーの説明（画面に出す文） |
 
-このほかに `session`（`preparing` / `running` / `stopped`）を送る。`speaking` は開始・終了のほかに、飛ばした（`skipped`）・読めなかった（`unspoken`）も知らせる。
+このほかに `session`（`preparing` / `running` / `stopped`）を送る。読み上げの音声を保存したセッションが終わると `voice`（セッションの番号、保存した文の数）を送り、次に始めるまでは、つなぎ直した画面にも送る。`speaking` は開始・終了のほかに、飛ばした（`skipped`）・読めなかった（`unspoken`）も知らせる。
 
 画面以外のサイトからの接続は、REST も WebSocket も `Origin` を見て拒否する。
 
@@ -180,7 +181,7 @@ WebSocket `/ws/events`。JSON。
 |---|---|---|
 | GET | `/api/health` | 生きているか |
 | GET | `/api/check` | 疎通確認の結果 |
-| GET/PUT | `/api/settings` | 画面で変えられる設定（いまは `llm.model` と `services.auto_start`） |
+| GET/PUT | `/api/settings` | 画面で変えられる設定（いまは `llm.model`、`services.auto_start`、`voice.save`） |
 | GET | `/api/services` | Ollama と AivisSpeech が動いているか |
 | GET | `/api/llm/models` | 翻訳に使えるモデル（この PC の外で動くものと、文章を作れないものは除く） |
 | POST | `/api/llm/try` | いまの翻訳モデルで、決まった3文を訳してみる（動いている間は 409） |
@@ -191,6 +192,7 @@ WebSocket `/ws/events`。JSON。
 | POST | `/api/speak/pause` / `resume` / `skip` | 読み上げの操作 |
 | GET | `/api/sessions` | 履歴の一覧 |
 | GET | `/api/sessions/{id}/export?format=srt-ja|srt-en|srt-both|md` | 書き出し |
+| POST | `/api/sessions/{id}/voice` | 保存した読み上げを1本の WAV にする（動いている間は 409） |
 | GET | `/api/sessions/{id}/lag` | 遅れの集計（measurement 画面用） |
 
 ## 5. DB（SQLite）

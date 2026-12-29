@@ -18,10 +18,12 @@ export type View = {
   speed: number | null;
   down: Partial<Record<"llm" | "tts" | "capture", string>>;
   error: string;
+  /** 直前のセッションで保存した読み上げの音声 */
+  voice: { session: number; count: number } | null;
 };
 
 export const EMPTY: View = {
-  session: "stopped", lines: [], partial: "", lagSec: null, backlogSec: null, speed: null, down: {}, error: "",
+  session: "stopped", lines: [], partial: "", lagSec: null, backlogSec: null, speed: null, down: {}, error: "", voice: null,
 };
 
 const MAX_LINES = 500;
@@ -51,6 +53,8 @@ export function reduce(view: View, e: EngineEvent): View {
       return patch(view, e.id, { speaking: false, mark: e.event === "skipped" ? "省略" : "読み上げなし" });
     case "paused":
       return view;
+    case "voice":
+      return { ...view, voice: { session: e.session, count: e.count } };
     case "lag":
       return { ...view, lagSec: e.median_sec, backlogSec: e.backlog_sec };
     case "status":

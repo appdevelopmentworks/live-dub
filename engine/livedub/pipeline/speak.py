@@ -42,11 +42,11 @@ class Gate:
 
 class Speaker:
     def __init__(self, config: Config, tts: TtsEngine, player: Player, clock: Clock, pacer: Pacer, gate: Gate,
-                 notify: Notify, on_error: Callable[[str], None]):
+                 notify: Notify, on_error: Callable[[str], None], record: Callable[[Utterance, TtsResult], None]):
         self._cfg: dict[str, Any] = config["tts"]
         self._chars_per_sec = config["llm"]["ja_chars_per_sec"]
         self._tts, self._player, self._clock, self._pacer = tts, player, clock, pacer
-        self._gate, self._notify, self._on_error = gate, notify, on_error
+        self._gate, self._notify, self._on_error, self._record = gate, notify, on_error, record
         self._cond = threading.Condition()
         self._waiting: deque[Utterance] = deque()  # 訳が済み、まだ合成していない文
         self._ready: deque[tuple[Utterance, TtsResult]] = deque()  # 合成が済み、再生を待つ文
@@ -195,9 +195,10 @@ class Speaker:
                 u, sound = self._ready.popleft()
                 self._cond.notify_all()  # 先読みの場所が空いた
 
-            def started(ms: float, u: Utterance = u) -> None:
+            def started(ms: float, u: Utterance = u, sound: TtsResult = sound) -> None:
                 u.play_start_ms = ms
                 self._notify("start", u)
+                self._record(u, sound)
 
             try:
                 played = self._player.play(sound, started)

@@ -3,6 +3,7 @@
 livedub-engine [--port N]             サーバーを起動する（使ったポートを標準出力の1行目に PORT=N で出す）
 livedub-engine --source file --file X  ファイルを実時間で流し、訳して読み上げる（サーバーは起動しない）
 livedub-engine report                 セッションの遅れと内訳（M1）
+livedub-engine voice                  保存した読み上げの音声を、1本の WAV にする
 livedub-engine check                  疎通確認
 livedub-engine bench asr|llm|tts|all  エンジン単体の速さを測る
 """
@@ -17,6 +18,7 @@ from pathlib import Path
 
 from .config import Config, ConfigError, load_config
 from .engines.base import EngineError
+from .recording import VoiceError
 from .settings import read_saved
 
 
@@ -40,6 +42,8 @@ def build_parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="command")
     rep = sub.add_parser("report", help="セッションの遅れと内訳（M1）")
     rep.add_argument("--session", type=int, help="省略時は直近")
+    voice = sub.add_parser("voice", help="保存した読み上げの音声を、読み上げた時刻どおりに並べて1本の WAV にする")
+    voice.add_argument("--session", type=int, help="省略時は直近")
     check = sub.add_parser("check", help="GPU、faster-whisper、Ollama、AivisSpeech を確かめる")
     check.add_argument("--json", action="store_true")
     kinds = sub.add_parser("bench", help="エンジンの速さを測る").add_subparsers(dest="kind", required=True)
@@ -191,10 +195,21 @@ def main(argv: list[str] | None = None) -> int:
             finally:
                 store.close()
             return 0
+        if args.command == "voice":
+            from .recording import export_voice
+            from .store import Store
+
+            store = Store(config.data_dir / "livedub.sqlite")
+            try:
+                r = export_voice(config, store, args.session)
+            finally:
+                store.close()
+            print(f"{r.path}\n{r.sec:.1f} 秒、{r.sentences} 文" + (f"（音声がない文 {r.missing}）" if r.missing else ""))
+            return 0
         if args.source:
             return run_file(config, args)
         return serve(config, args.port)
-    except (ConfigError, EngineError) as e:
+    except (ConfigError, EngineError, VoiceError) as e:
         print(f"エラー: {e}", file=sys.stderr)
         return 1
 

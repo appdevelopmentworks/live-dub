@@ -18,8 +18,9 @@ import numpy as np
 from ..clock import Clock
 from ..config import Config
 from ..engines import Engines
-from ..engines.base import AsrResult, EngineError, EngineUnavailable
+from ..engines.base import AsrResult, EngineError, EngineUnavailable, TtsResult
 from ..playback import Player
+from ..recording import VoiceRecorder, session_dir
 from ..store import SegmentRow, Store, Utterance
 from .hallucination import drop_reason, rms_dbfs
 from .lag import lag_sec, sections_sec
@@ -61,7 +62,8 @@ class Session:
         self._llm_gate = Gate(clock, retry, lambda ok, msg: self._status("llm", ok, msg))
         self._speaker = Speaker(config, engines.tts, player, clock, self._pacer,
                                 Gate(clock, retry, lambda ok, msg: self._status("tts", ok, msg)),
-                                self._on_speak, self._on_error)
+                                self._on_speak, self._on_error, self._record)
+        self._recorder: VoiceRecorder | None = None
         self._recent: deque[dict[str, Any]] = deque(maxlen=config["session"]["lag_window"])
         self._asr_times: dict[int, SegmentRow] = {}
         self._glossary = config.data.get("glossary", [])
@@ -84,6 +86,8 @@ class Session:
     def run(self) -> int:
         """最後まで流し、セッションの id を返す。"""
         self.id = self._store.start_session(self._source.kind, self._source.name, self._config.data, self._note)
+        if self._config["voice"]["save"]:
+            self._recorder = VoiceRecorder(session_dir(self._config, self.id) / "tts", self._on_error)
         self._clock.reset()
         self._emit({"type": "session", "state": "running", "id": self.id, "source": self._source.name})
         stages = [("listen", self._listen, self._inbox.close),
@@ -99,6 +103,8 @@ class Session:
             for t in threads:
                 t.join()
         finally:
+            if self._recorder:
+                self._recorder.close()
             self._store.end_session(self.id)
             self._emit({"type": "session", "state": "stopped", "id": self.id})
         if self.error:
@@ -118,6 +124,11 @@ class Session:
 
     def skip(self) -> None:
         self._speaker.skip_current()
+
+    @property
+    def saved_voices(self) -> int:
+        """音声を保存した文の数。"""
+        return self._recorder.saved if self._recorder else 0
 
     # ---- 共通
 
@@ -294,6 +305,10 @@ class Session:
         return None if u.ja_text else "訳が空でした"
 
     # ---- 読み上げからの知らせ
+
+    def _record(self, u: Utterance, sound: TtsResult) -> None:
+        if self._recorder:
+            self._recorder.add(u.id, sound.wav)
 
     def _on_speak(self, event: str, u: Utterance) -> None:
         self._store.save(u)

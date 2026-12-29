@@ -113,9 +113,10 @@ def client(config, tmp_path, made, monkeypatch):
 
 
 def test_settings_are_saved_and_checked(client, tmp_path):
-    assert client.get("/api/settings").json() == {"llm.model": "muse-glimmer-1.5:latest", "services.auto_start": True}
-    r = client.put("/api/settings", json={"llm.model": "gemma4:latest", "services.auto_start": False})
-    assert r.json() == {"llm.model": "gemma4:latest", "services.auto_start": False}
+    assert client.get("/api/settings").json() == {
+        "llm.model": "muse-glimmer-1.5:latest", "services.auto_start": True, "voice.save": False}
+    r = client.put("/api/settings", json={"llm.model": "gemma4:latest", "services.auto_start": False, "voice.save": True})
+    assert r.json() == {"llm.model": "gemma4:latest", "services.auto_start": False, "voice.save": True}
     assert read_saved(tmp_path / "livedub.sqlite") == r.json()
     for bad in ({"llm.base_url": "http://example.com"}, {"services.auto_start": "yes"}, {"llm.model": 3},
                 {"llm.model": "big:cloud"}, {"llm.model": "none:latest"}):

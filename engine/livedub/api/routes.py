@@ -23,6 +23,7 @@ from .. import __version__
 from ..check import run_checks, to_json
 from ..config import Config, ConfigError
 from ..engines.base import EngineError, EngineUnavailable
+from ..recording import VoiceError
 from ..services import list_models, status
 from ..settings import EDITABLE, current
 from ..sources.live import decode
@@ -151,6 +152,17 @@ def create_app(config: Config, manager: SessionManager | None = None, hub: Hub |
         except EngineError as e:
             raise HTTPException(400, str(e)) from e
 
+    @app.post("/api/sessions/{session_id}/voice")
+    def voice(session_id: int) -> dict[str, Any]:
+        """保存した読み上げを、1本の WAV にする。"""
+        try:
+            r = manager.export_voice(session_id)
+        except Busy as e:
+            raise HTTPException(409, str(e)) from e
+        except VoiceError as e:
+            raise HTTPException(400, str(e)) from e
+        return asdict(r) | {"path": str(r.path)}
+
     @app.websocket("/ws/events")
     async def events(ws: WebSocket) -> None:
         origin = ws.headers.get("origin")
@@ -160,6 +172,8 @@ def create_app(config: Config, manager: SessionManager | None = None, hub: Hub |
         await ws.accept()
         q = hub.subscribe()
         await ws.send_json({"type": "session", "state": manager.state})
+        if voice := manager.voice:
+            await ws.send_json(voice)
 
         async def send(scope: anyio.CancelScope) -> None:
             try:

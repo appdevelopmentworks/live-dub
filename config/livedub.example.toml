@@ -116,6 +116,10 @@ trim_below_dbfs = -40.0            # 合成した音の前後の、これより�
 trim_keep_ms = 30                  # 切るときに残す長さ（言い始めと言い終わりが欠けないように）
 output_device = ""                 # 空なら既定の出力
 
+[voice]
+save = false                       # 読み上げた音声を、文ごとの WAV で保存する（data/sessions/番号/tts/）。画面の「設定」で変えられる
+cut_tolerance_ms = 100             # 1本の WAV にするとき、聞こえた長さがこれより短い文は、途中で止めた文とみなして切る
+
 [duck]
 enabled = true
 level = 0.30

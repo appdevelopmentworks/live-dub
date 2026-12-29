@@ -101,3 +101,6 @@ button.primary { background: var(--ok); border-color: var(--ok); color: light-da
 .settings .check { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }
 .settings .check input { flex: none; width: 20px; min-height: 20px; margin: 0; accent-color: var(--ok); }
 .settings code { padding: 1px 6px; border: 1px solid var(--line); border-radius: 4px; }
+.voice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 12px 16px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+.voice p { flex: 1 1 320px; margin: 0; }
+.voice .path { display: block; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; user-select: all; }
