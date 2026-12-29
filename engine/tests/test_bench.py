@@ -1,8 +1,9 @@
 import numpy as np
 import pytest
 
-from livedub.bench import SENTENCES_EN, SENTENCES_JA, cut_chunks, read_audio, read_sentences, summarize, table
+from livedub.bench import SENTENCES_EN, SENTENCES_JA, cut_chunks, read_sentences, summarize, table
 from livedub.engines.base import EngineError
+from livedub.sources.file import read_audio
 
 
 def test_summarize():

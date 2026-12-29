@@ -18,7 +18,9 @@ class FasterWhisperAsr:
         self._model = None
 
     def load(self) -> None:
-        """モデルを読み込み、無音で一度回して温める。ダウンロードはしない。"""
+        """モデルを読み込み、無音で一度回して温める。ダウンロードはしない。読み込み済みなら何もしない。"""
+        if self._model is not None:
+            return
         if self._cfg["device"] == "cuda":
             try:
                 preload_cublas()
@@ -37,14 +39,14 @@ class FasterWhisperAsr:
             raise EngineError(f"faster-whisper を読み込めません: {e}") from e
         self.transcribe(np.zeros(SAMPLE_RATE, dtype=np.float32))
 
-    def transcribe(self, audio: np.ndarray, prompt: str | None = None) -> AsrResult:
+    def transcribe(self, audio: np.ndarray, prompt: str | None = None, fast: bool = False) -> AsrResult:
         if self._model is None:
             raise EngineError("faster-whisper がまだ読み込まれていません")
         try:
             segments, _ = self._model.transcribe(
                 audio,
                 language=self._cfg["language"],
-                beam_size=self._cfg["beam_size"],
+                beam_size=1 if fast else self._cfg["beam_size"],
                 vad_filter=False,  # 区切りは segmenter で済ませる
                 condition_on_previous_text=self._cfg["condition_on_previous_text"],
                 initial_prompt=prompt,

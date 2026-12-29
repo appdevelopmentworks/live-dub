@@ -16,13 +16,17 @@ dependencies = [
   "nvidia-ml-py>=13.580",
   # 12.9.3.13 には Windows 用の wheel がないので 12.9.2.10 に固定
   "nvidia-cublas-cu12==12.9.2.10; sys_platform == 'win32'",
+  "sounddevice>=0.5.6",
 ]
 
 [project.scripts]
 livedub-engine = "livedub.main:main"
 
 [dependency-groups]
-dev = ["pytest>=8.3"]
+dev = [
+    "pytest>=8.3",
+    "pytest-xdist>=3.9.0",
+]
 
 [build-system]
 requires = ["hatchling"]
@@ -33,6 +37,8 @@ packages = ["livedub"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# 通しのテストは待ち時間がほとんどなので、並べて走らせる
+addopts = "-n 6"
 
 [tool.uv]
 environments = ["sys_platform == 'win32'", "sys_platform == 'darwin'"]

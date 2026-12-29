@@ -8,7 +8,7 @@ from typing import Any
 
 import httpx
 
-from .base import EngineError, TtsResult, TtsStyle
+from .base import EngineError, EngineUnavailable, TtsResult, TtsStyle
 
 NOT_RUNNING = "AivisSpeech につながりません。AivisSpeech を起動してください"
 
@@ -16,15 +16,6 @@ NOT_RUNNING = "AivisSpeech につながりません。AivisSpeech を起動し�
 def wav_seconds(wav: bytes) -> float:
     with wave.open(io.BytesIO(wav)) as w:
         return w.getnframes() / w.getframerate()
-
-
-def pick_style(styles: list[TtsStyle], speaker: str, style: str) -> TtsStyle:
-    """名前から話者を選ぶ（id は固定ではない）。どちらも空なら一覧の先頭。"""
-    for s in styles:
-        if speaker in ("", s.speaker_name) and style in ("", s.style_name):
-            return s
-    raise EngineError(f"話者「{speaker}」のスタイル「{style}」が見つかりません" if styles
-                      else "AivisSpeech に話者が1つも入っていません")
 
 
 class VoicevoxCompatTts:
@@ -49,7 +40,7 @@ class VoicevoxCompatTts:
         except httpx.TimeoutException as e:
             raise EngineError("AivisSpeech の応答が時間内に返りませんでした") from e
         except httpx.TransportError as e:
-            raise EngineError(NOT_RUNNING) from e
+            raise EngineUnavailable(NOT_RUNNING) from e
 
     def version(self) -> str:
         return self._request("GET", "/version").json()

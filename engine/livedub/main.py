@@ -1,6 +1,8 @@
 """engine の入口。
 
 livedub-engine [--port N]             サーバーを起動する（使ったポートを標準出力の1行目に PORT=N で出す）
+livedub-engine --source file --file X  ファイルを実時間で流し、訳して読み上げる（サーバーは起動しない）
+livedub-engine report                 セッションの遅れと内訳（M1）
 livedub-engine check                  疎通確認
 livedub-engine bench asr|llm|tts|all  エンジン単体の速さを測る
 """
@@ -28,7 +30,15 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="livedub-engine")
     p.add_argument("--config", type=Path, help="設定ファイル（省略時は config/livedub.example.toml）")
     p.add_argument("--port", type=int, default=0, help="0 なら空いているポートを使う")
+    p.add_argument("--set", action="append", default=[], metavar="項目=値", help="設定を1つ上書き（例 asr.partial_enabled=false）")
+    p.add_argument("--source", choices=["file"], help="サーバーを起動せず、入力を最後まで流して終わる")
+    p.add_argument("--file", type=Path, help="--source file で流す音声・動画")
+    p.add_argument("--mute", action="store_true", help="音を出さず、再生にかかる時間だけ進める（測定用）")
+    p.add_argument("--max-sec", type=float, help="はじめの何秒だけを流すか")
+    p.add_argument("--note", default="", help="記録に残すメモ")
     sub = p.add_subparsers(dest="command")
+    rep = sub.add_parser("report", help="セッションの遅れと内訳（M1）")
+    rep.add_argument("--session", type=int, help="省略時は直近")
     check = sub.add_parser("check", help="GPU、faster-whisper、Ollama、AivisSpeech を確かめる")
     check.add_argument("--json", action="store_true")
     kinds = sub.add_parser("bench", help="エンジンの速さを測る").add_subparsers(dest="kind", required=True)
@@ -79,13 +89,83 @@ def serve(config: Config, port: int) -> int:
     return 0
 
 
+def run_file(config: Config, args: argparse.Namespace) -> int:
+    import threading
+
+    from .bench import restore_llm
+    from .clock import Clock
+    from .engines import create_engines
+    from .pipeline.runner import Session
+    from .pipeline.vad import SileroVad
+    from .playback import MutePlayer, SoundPlayer
+    from .report import report
+    from .sources.file import SAMPLE_RATE, FileSource, read_audio
+    from .store import Store
+
+    if args.file is None:
+        raise ConfigError("--file で音声・動画を指定してください")
+    audio = read_audio(args.file)
+    if args.max_sec:
+        audio = audio[:int(args.max_sec * SAMPLE_RATE)]
+    clock = Clock()
+
+    def show(e: dict) -> None:
+        now = f"{clock.now_ms() / 1000:7.1f}"
+        if e["type"] == "source":
+            print(f"{now}  EN{e['id']:<4}{e['text']}", flush=True)
+        elif e["type"] == "translation":
+            mark = {"full": "", "summary": "［要約］"}.get(e["mode"], f"［{e.get('message', '')}］")
+            print(f"{now}  JA{e['id']:<4}{mark}{e['text']}", flush=True)
+        elif e["type"] == "lag":
+            print(f"{now}    読み上げ {e['id']}  遅れ {e['lag_sec']:.1f} 秒  たまり {e['backlog_sec']:.1f} 秒", flush=True)
+        elif e["type"] == "speaking" and e["event"] in ("skipped", "unspoken"):
+            print(f"{now}    読み上げを省略 {e['id']}", flush=True)
+        elif e["type"] in ("status", "error"):
+            print(f"{now}  ! {e['message'] or e['engine'] + ' が戻りました'}", flush=True)
+
+    store = Store(config.data_dir / "livedub.sqlite")
+    player = MutePlayer(clock) if args.mute else SoundPlayer(clock, config["tts"]["output_device"])
+    engines = create_engines(config)
+    try:
+        with restore_llm(config):
+            session = Session(config, engines, FileSource(audio, args.file.name, config["capture"]["frame_ms"]),
+                              SileroVad(), player, store, clock, show, args.note)
+            print("モデルを準備しています…", flush=True)
+            session.prepare()
+            failed: list[BaseException] = []
+
+            def work() -> None:
+                try:
+                    session.run()
+                except Exception as e:
+                    failed.append(e)
+
+            t = threading.Thread(target=work, daemon=True)
+            t.start()
+            try:
+                while t.is_alive():
+                    t.join(0.2)  # Ctrl+C を受け取れるように、短く区切って待つ
+            except KeyboardInterrupt:
+                print("止めています…", flush=True)
+                session.stop()
+                t.join()
+            if failed:
+                raise failed[0]
+        print("\n" + report(store, session.id))
+    finally:
+        player.close()
+        engines.close()
+        store.close()
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         if not stream.isatty() and hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
     args = build_parser().parse_args(argv)
     try:
-        config = load_config(args.config)
+        config = load_config(args.config, args.set)
         if args.command == "check":
             from .check import run_checks, to_json, to_text
 
@@ -97,6 +177,18 @@ def main(argv: list[str] | None = None) -> int:
             from . import bench
 
             return bench.run(config, args)
+        if args.command == "report":
+            from .report import report
+            from .store import Store
+
+            store = Store(config.data_dir / "livedub.sqlite")
+            try:
+                print(report(store, args.session))
+            finally:
+                store.close()
+            return 0
+        if args.source:
+            return run_file(config, args)
         return serve(config, args.port)
     except (ConfigError, EngineError) as e:
         print(f"エラー: {e}", file=sys.stderr)

@@ -8,7 +8,7 @@ from typing import Any
 
 import httpx
 
-from .base import EngineError, LlmResult
+from .base import EngineError, EngineUnavailable, LlmResult
 
 NOT_RUNNING = "Ollama につながりません。Ollama を起動してください"
 
@@ -32,8 +32,9 @@ def choose_think(setting: str, values: list[Any]) -> str | bool | None:
 
 
 class OllamaLlm:
-    def __init__(self, llm: dict[str, Any], think: str | bool | None,
+    def __init__(self, llm: dict[str, Any], think: str | bool | None = "auto",
                  transport: httpx.BaseTransport | None = None):
+        """think が "auto" なら、最初に使うときに設定とモデルから決める（起動時に Ollama が落ちていてもよい）。"""
         self._cfg = llm
         self._think = think
         # read の制限は「次のかたまりが届くまで」なので、最初のトークン待ちの打ち切りになる
@@ -48,7 +49,7 @@ class OllamaLlm:
         except httpx.HTTPStatusError as e:
             raise EngineError(f"Ollama がエラーを返しました（{e.response.status_code}）: {e.response.text[:200]}") from e
         except httpx.TransportError as e:
-            raise EngineError(NOT_RUNNING) from e
+            raise EngineUnavailable(NOT_RUNNING) from e
 
     def version(self) -> str:
         return self._request("GET", "/api/version")["version"]
@@ -75,6 +76,8 @@ class OllamaLlm:
 
     def generate(self, messages: list[dict[str, str]]) -> LlmResult:
         c = self._cfg
+        if self._think == "auto":
+            self._think = choose_think(c["think"], self.thinking().get("values", []))
         body: dict[str, Any] = {
             "model": c["model"], "messages": messages, "stream": True, "keep_alive": c["keep_alive"],
             "options": {k: c[k] for k in ("temperature", "num_ctx", "num_predict")},
@@ -106,7 +109,7 @@ class OllamaLlm:
         except httpx.TimeoutException as e:
             raise EngineError(f"翻訳が {c['first_token_timeout_sec']} 秒たっても始まりません") from e
         except httpx.TransportError as e:
-            raise EngineError(NOT_RUNNING) from e
+            raise EngineUnavailable(NOT_RUNNING) from e
         tokens, dur = last.get("eval_count", 0), last.get("eval_duration", 0)
         return LlmResult("".join(text), first_token, first_text, time.perf_counter() - start, tokens,
                          tokens / dur * 1e9 if dur else 0.0, thinking_chars, last.get("done_reason") == "length")

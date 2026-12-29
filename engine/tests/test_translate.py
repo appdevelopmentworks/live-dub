@@ -1,4 +1,6 @@
-from livedub.pipeline.translate import budget_chars, build_messages, used_terms
+import pytest
+
+from livedub.pipeline.translate import budget_chars, build_messages, clean_output, used_terms
 
 GLOSSARY = [{"en": "token", "ja": "トークン"}, {"en": "fine-tuning", "ja": "ファインチューニング"}]
 
@@ -27,3 +29,12 @@ def test_messages_with_context_and_summary(config):
     assert "要点だけ" in system["content"]
     assert "e1" not in user["content"] and "EN: e2\nJA: j2" in user["content"]
     assert "token → トークン" in user["content"]
+
+
+@pytest.mark.parametrize("raw,clean", [
+    (" こんにちは。\n", "こんにちは。"), ("「こんにちは。」", "こんにちは。"), ("訳：こんにちは。", "こんにちは。"),
+    ("JA: 「こんにちは。」", "こんにちは。"), ("一行目です。\n二行目です。", "一行目です。"),
+    ("<think>考え中\n</think>\nこんにちは。", "こんにちは。"), ("<think>終わらない", ""), ("", ""),
+    ("「A」と「B」", "「A」と「B」"), ("これは「A」です。", "これは「A」です。")])
+def test_clean_output(raw, clean):
+    assert clean_output(raw) == clean

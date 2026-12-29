@@ -5,10 +5,13 @@ from __future__ import annotations
 import io
 import time
 import wave
+from collections.abc import Callable
 
 import numpy as np
 
-from .base import AsrResult, LlmResult, TtsResult, TtsStyle
+from .base import AsrResult, EngineError, LlmResult, TtsResult, TtsStyle
+
+Sleep = Callable[[float], None]
 
 
 def silent_wav(seconds: float, rate: int = 24000) -> bytes:
@@ -21,54 +24,77 @@ def silent_wav(seconds: float, rate: int = 24000) -> bytes:
     return buf.getvalue()
 
 
-class FakeAsr:
-    def __init__(self, delay_sec: float = 0.0, texts: list[str] | None = None):
+class _Fake:
+    """error に例外を入れている間は、呼ぶたびにそれを投げる（落ちたエンジンのまね）。"""
+
+    def __init__(self, delay_sec: float, sleep: Sleep):
         self.delay_sec = delay_sec
-        self.texts = texts or ["This is a test."]
+        self.error: EngineError | None = None
         self.calls = 0
+        self._sleep = sleep
+
+    def _work(self) -> None:
+        self.calls += 1
+        if self.error:
+            raise self.error
+        self._sleep(self.delay_sec)
+
+    def close(self) -> None:
+        pass
+
+
+class FakeAsr(_Fake):
+    def __init__(self, delay_sec: float = 0.0, texts: list[str] | None = None, sleep: Sleep = time.sleep):
+        super().__init__(delay_sec, sleep)
+        self.texts = texts or ["This is a test."]
+        self.confirmed = 0
+        self.prompts: list[str | None] = []
 
     def load(self) -> None:
         pass
 
-    def transcribe(self, audio: np.ndarray, prompt: str | None = None) -> AsrResult:
-        time.sleep(self.delay_sec)
-        text = self.texts[self.calls % len(self.texts)]
-        self.calls += 1
+    def transcribe(self, audio: np.ndarray, prompt: str | None = None, fast: bool = False) -> AsrResult:
+        self._work()
+        text = self.texts[self.confirmed % len(self.texts)]
+        if not fast:
+            self.confirmed += 1
+            self.prompts.append(prompt)
         return AsrResult(text, avg_logprob=-0.2, no_speech_prob=0.01)
 
-    def close(self) -> None:
-        pass
 
+class FakeLlm(_Fake):
+    def __init__(self, delay_sec: float = 0.0, text: str = "これはテストです。", summary: str = "テストです。",
+                 sleep: Sleep = time.sleep):
+        super().__init__(delay_sec, sleep)
+        self.text, self.summary = text, summary
+        self.messages: list[list[dict[str, str]]] = []
 
-class FakeLlm:
-    def __init__(self, delay_sec: float = 0.0, text: str = "これはテストです。"):
-        self.delay_sec = delay_sec
-        self.text = text
+    def warm_up(self, timeout_sec: float) -> None:
+        if self.error:
+            raise self.error
 
     def generate(self, messages: list[dict[str, str]]) -> LlmResult:
-        time.sleep(self.delay_sec)
-        n = len(self.text)
-        return LlmResult(self.text, self.delay_sec, self.delay_sec, self.delay_sec, n,
+        self._work()
+        self.messages.append(messages)
+        text = self.summary if messages and "要点だけ" in messages[0]["content"] else self.text
+        n = len(text)
+        return LlmResult(text, self.delay_sec, self.delay_sec, self.delay_sec, n,
                          n / self.delay_sec if self.delay_sec else 0.0, 0, False)
 
-    def close(self) -> None:
-        pass
 
-
-class FakeTts:
+class FakeTts(_Fake):
     """音の長さは「字数 ÷ 1秒あたりの字数 ÷ 速さ」。"""
 
-    def __init__(self, delay_sec: float = 0.0, chars_per_sec: float = 6.0):
-        self.delay_sec = delay_sec
+    def __init__(self, delay_sec: float = 0.0, chars_per_sec: float = 6.0, sleep: Sleep = time.sleep):
+        super().__init__(delay_sec, sleep)
         self.chars_per_sec = chars_per_sec
 
     def styles(self) -> list[TtsStyle]:
+        if self.error:
+            raise self.error
         return [TtsStyle("偽物", "ノーマル", 1)]
 
     def synthesize(self, text: str, style_id: int, speed: float) -> TtsResult:
-        time.sleep(self.delay_sec)
+        self._work()
         sec = len(text) / self.chars_per_sec / speed
         return TtsResult(silent_wav(sec), sec)
-
-    def close(self) -> None:
-        pass

@@ -16,6 +16,10 @@ class EngineError(RuntimeError):
     """エンジンが使えない。message は画面にそのまま出せる日本語にする。"""
 
 
+class EngineUnavailable(EngineError):
+    """つながらない。時間をおいてつなぎ直せば直る見込みがある。"""
+
+
 @dataclass(frozen=True)
 class AsrResult:
     text: str
@@ -48,15 +52,25 @@ class TtsResult:
     audio_sec: float
 
 
+def pick_style(styles: list[TtsStyle], speaker: str, style: str) -> TtsStyle:
+    """名前から話者を選ぶ（id は固定ではない）。どちらも空なら一覧の先頭。"""
+    for s in styles:
+        if speaker in ("", s.speaker_name) and style in ("", s.style_name):
+            return s
+    raise EngineError(f"話者「{speaker}」のスタイル「{style}」が見つかりません" if styles
+                      else "読み上げのエンジンに話者が1つも入っていません")
+
+
 class AsrEngine(Protocol):
     def load(self) -> None: ...
-    def transcribe(self, audio: np.ndarray, prompt: str | None = None) -> AsrResult:
-        """audio は 16kHz・モノラル・float32。"""
+    def transcribe(self, audio: np.ndarray, prompt: str | None = None, fast: bool = False) -> AsrResult:
+        """audio は 16kHz・モノラル・float32。fast は途中の字幕用（精度より速さ）。"""
         ...
     def close(self) -> None: ...
 
 
 class LlmEngine(Protocol):
+    def warm_up(self, timeout_sec: float) -> None: ...
     def generate(self, messages: list[dict[str, str]]) -> LlmResult: ...
     def close(self) -> None: ...
 

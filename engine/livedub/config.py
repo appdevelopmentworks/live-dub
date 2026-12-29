@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ipaddress
 import tomllib
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -49,7 +50,24 @@ class Config:
         return REPO_ROOT / self["app"]["data_dir"]
 
 
-def load_config(path: Path | None = None) -> Config:
+def apply_override(data: dict[str, Any], text: str) -> None:
+    """「asr.beam_size=1」の形で、設定の1項目を上書きする。値は toml の書き方（文字列は引用符なしでもよい）。"""
+    key, eq, raw = text.partition("=")
+    section, _, name = key.strip().partition(".")
+    if not eq or not isinstance(data.get(section), dict) or name not in data[section]:
+        raise ConfigError(f"設定にない項目です: {text}（例 asr.partial_enabled=false）")
+    try:
+        value = tomllib.loads(f"v = {raw}")["v"]
+    except tomllib.TOMLDecodeError:
+        value = raw.strip()
+    old = data[section][name]
+    number = isinstance(old, (int, float)) and not isinstance(old, bool)
+    if not (type(value) in (int, float) if number else type(value) is type(old)):
+        raise ConfigError(f"値の種類が違います: {text}（今の値 {old!r}）")
+    data[section][name] = value
+
+
+def load_config(path: Path | None = None, overrides: Sequence[str] = ()) -> Config:
     path = path or DEFAULT_CONFIG
     try:
         with path.open("rb") as f:
@@ -58,6 +76,8 @@ def load_config(path: Path | None = None) -> Config:
         raise ConfigError(f"設定ファイルがありません: {path}") from None
     except tomllib.TOMLDecodeError as e:
         raise ConfigError(f"設定ファイルを読めません: {path}: {e}") from None
+    for text in overrides:
+        apply_override(config.data, text)
     for section in ("llm", "tts"):
         require_loopback_url(config[section]["base_url"], f"[{section}] base_url")
     if not is_loopback(config["server"]["host"]):

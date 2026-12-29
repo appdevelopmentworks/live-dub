@@ -41,3 +41,17 @@ def test_config_file_with_outside_address_is_rejected(tmp_path, old, new):
 def test_missing_file(tmp_path):
     with pytest.raises(ConfigError, match="ありません"):
         load_config(tmp_path / "none.toml")
+
+
+def test_overrides():
+    c = load_config(overrides=["asr.partial_enabled=false", "asr.model=large-v3-turbo", "sentence.hold_max_sec=1",
+                               'tts.speaker_name="まお"'])
+    assert c["asr"]["partial_enabled"] is False and c["asr"]["model"] == "large-v3-turbo"
+    assert c["sentence"]["hold_max_sec"] == 1 and c["tts"]["speaker_name"] == "まお"
+
+
+@pytest.mark.parametrize("text", ["asr.nothing=1", "nothing.x=1", "asr", "asr.beam_size=true", "asr.partial_enabled=1",
+                                  "asr.beam_size=many", "llm.base_url=http://example.com"])
+def test_bad_overrides(text):
+    with pytest.raises(ConfigError):
+        load_config(overrides=[text])

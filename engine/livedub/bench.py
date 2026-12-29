@@ -11,7 +11,7 @@ import threading
 import time
 from argparse import Namespace
 from collections.abc import Callable, Iterator, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -19,20 +19,18 @@ from typing import Any
 import numpy as np
 
 from .config import REPO_ROOT, Config
-from .engines.asr_faster_whisper import SAMPLE_RATE, FasterWhisperAsr
-from .engines.base import EngineError, LlmResult
+from .engines.asr_faster_whisper import FasterWhisperAsr
+from .engines.base import EngineError, LlmResult, pick_style
 from .engines.llm_ollama import OllamaLlm, choose_think
-from .engines.tts_voicevox_compat import VoicevoxCompatTts, pick_style
+from .engines.tts_voicevox_compat import VoicevoxCompatTts
 from .gpu import PeakVram, gpu_info
+from .pipeline.hallucination import rms_dbfs
+from .pipeline.lag import percentile
 from .pipeline.translate import budget_chars, build_messages
+from .sources.file import SAMPLE_RATE, read_audio
 
 SENTENCES_EN = REPO_ROOT / "tools" / "bench_sentences_en.txt"
 SENTENCES_JA = REPO_ROOT / "tools" / "bench_sentences_ja.txt"
-
-
-def percentile(values: Sequence[float], q: float) -> float:
-    """小さい順に並べて q の位置にある値（間は直線でつなぐ）。"""
-    return float(np.percentile(values, q * 100))
 
 
 def summarize(values: Sequence[float]) -> dict[str, float]:
@@ -46,11 +44,6 @@ def table(header: Sequence[str], rows: Sequence[Sequence[Any]]) -> str:
         return f"{v:.2f}" if isinstance(v, float) else str(v)
     return "\n".join("| " + " | ".join(r) + " |" for r in
                      [list(header), ["---"] * len(header), *([cell(v) for v in row] for row in rows)])
-
-
-def rms_dbfs(audio: np.ndarray) -> float:
-    rms = float(np.sqrt(np.mean(np.square(audio)))) if len(audio) else 0.0
-    return 20 * np.log10(rms) if rms > 0 else float("-inf")
 
 
 def cut_chunks(audio: np.ndarray, sec: float, count: int, min_dbfs: float) -> list[np.ndarray]:
@@ -71,14 +64,6 @@ def read_sentences(path: Path) -> list[str]:
     if not found:
         raise EngineError(f"文が1つもありません: {path}")
     return found
-
-
-def read_audio(path: Path) -> np.ndarray:
-    from faster_whisper import decode_audio
-
-    if not path.is_file():
-        raise EngineError(f"音声ファイルがありません: {path}")
-    return decode_audio(str(path), sampling_rate=SAMPLE_RATE)
 
 
 def save(config: Config, kind: str, payload: dict[str, Any]) -> Path:
@@ -142,12 +127,14 @@ def restore_llm(config: Config) -> Iterator[bool]:
     client = OllamaLlm(config["llm"], None)
     try:
         was_loaded = client.is_loaded()
-        try:
-            yield was_loaded
-        finally:
-            if not was_loaded:
-                client.unload(config["bench"]["load_timeout_sec"])
+    except EngineError:
+        was_loaded = False
+    try:
+        yield was_loaded
     finally:
+        if not was_loaded:
+            with suppress(EngineError):  # Ollama が落ちているなら、降ろすものはない
+                client.unload(config["bench"]["load_timeout_sec"])
         client.close()
 
 

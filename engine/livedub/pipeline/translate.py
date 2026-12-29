@@ -44,3 +44,18 @@ def build_messages(text: str, budget: int, llm: dict[str, Any], *,
     blocks += [f"［目安の字数］{budget}字以内", f"［訳す文］\n{text}"]
     return [{"role": "system", "content": SYSTEM.format(style=STYLES[llm["style"]]) + (SUMMARY if summary else "")},
             {"role": "user", "content": "\n\n".join(blocks)}]
+
+
+_PREFIX = re.compile(r"^(訳|翻訳|日本語訳|JA|Japanese)\s*[:：]\s*", re.IGNORECASE)
+_QUOTES = {"「": "」", "『": "』", '"': '"', "“": "”", "'": "'"}
+
+
+def clean_output(text: str) -> str:
+    """訳だけを1行にする。考えた跡、前置き、全体を囲む引用符、2行目以降を取り除く。"""
+    text = re.sub(r"<think>.*?(</think>|$)", "", text, flags=re.DOTALL)
+    text = next((line.strip() for line in text.splitlines() if line.strip()), "")
+    text = _PREFIX.sub("", text).strip()
+    # 途中にも同じ記号があるとき（「A」と「B」）は、囲みではないので残す
+    if len(text) >= 2 and _QUOTES.get(text[0]) == text[-1] and not any(c in text[1:-1] for c in (text[0], text[-1])):
+        text = text[1:-1].strip()
+    return text

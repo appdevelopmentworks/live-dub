@@ -3,10 +3,10 @@ import json
 import httpx
 import pytest
 
-from livedub.engines.base import EngineError, TtsStyle
+from livedub.engines.base import EngineError, EngineUnavailable, TtsStyle, pick_style
 from livedub.engines.fake import FakeAsr, FakeLlm, FakeTts, silent_wav
 from livedub.engines.llm_ollama import OllamaLlm, choose_think
-from livedub.engines.tts_voicevox_compat import VoicevoxCompatTts, pick_style, wav_seconds
+from livedub.engines.tts_voicevox_compat import VoicevoxCompatTts, wav_seconds
 
 GLIMMER = ["low", "medium", "high", "xhigh"]
 
@@ -57,6 +57,21 @@ def test_ollama_reports_truncation_and_omits_think_when_none(config):
     assert "think" not in seen[0]
 
 
+def test_ollama_asks_the_model_for_think_once_when_auto(config):
+    paths, sent = [], []
+
+    def handler(request):
+        paths.append(request.url.path)
+        if request.url.path == "/api/show":
+            return httpx.Response(200, json={"thinking": {"values": GLIMMER}})
+        sent.append(json.loads(request.content)["think"])
+        return httpx.Response(200, text="{}")
+    llm = OllamaLlm(config["llm"], transport=httpx.MockTransport(handler))
+    llm.generate([])
+    llm.generate([])
+    assert paths == ["/api/show", "/api/chat", "/api/chat"] and sent == ["low", "low"]
+
+
 def test_ollama_sends_false_explicitly(config):
     seen = []
     ollama(config, False, [{}], seen=seen).generate([])
@@ -72,7 +87,7 @@ def test_ollama_errors_become_engine_errors(config, kw):
 def test_ollama_not_running(config):
     def refuse(request):
         raise httpx.ConnectError("refused")
-    with pytest.raises(EngineError, match="起動"):
+    with pytest.raises(EngineUnavailable, match="起動"):
         OllamaLlm(config["llm"], "low", httpx.MockTransport(refuse)).generate([])
 
 

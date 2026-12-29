@@ -11,9 +11,9 @@ import httpx
 from .config import Config
 from .cuda_libs import CudaLibraryError, preload_cublas
 from .engines.asr_faster_whisper import FasterWhisperAsr
-from .engines.base import EngineError
+from .engines.base import EngineError, pick_style
 from .engines.llm_ollama import OllamaLlm, choose_think
-from .engines.tts_voicevox_compat import VoicevoxCompatTts, pick_style
+from .engines.tts_voicevox_compat import VoicevoxCompatTts
 
 
 @dataclass(frozen=True)

@@ -51,6 +51,9 @@ partial_interval_sec = 1.0
 drop_no_speech_prob = 0.6
 drop_avg_logprob = -1.0
 drop_min_rms_dbfs = -45.0
+drop_phrase_max_sec = 2.0          # これより短い区間だけ、下の「定番の作り文」と比べる
+drop_repeat_words = 3              # この語数以上の同じ並びが
+drop_repeat_count = 3              # この回数以上続いたら捨てる
 hallucination_phrases = [
   "thank you for watching",
   "thanks for watching",
@@ -64,6 +67,7 @@ paragraph_gap_sec = 1.2
 max_words = 25
 short_merge_words = 3
 short_merge_wait_sec = 0.8
+abbreviations = ["dr.", "mr.", "mrs.", "ms.", "prof.", "st.", "vs.", "etc.", "no.", "fig.", "approx.", "inc.", "jr.", "sr."]   # 文末とみなさない（U.S. や e.g. の形は自動で見分ける）
 filler_words = ["okay", "ok", "right", "um", "uh", "so", "yeah", "alright"]
 
 [llm]
@@ -114,6 +118,10 @@ skip_enabled = true
 max_lag_sec = 12.0
 skip_target_lag_sec = 6.0
 recover_after_utterances = 2
+
+[session]
+retry_sec = 10                     # Ollama や AivisSpeech が落ちたとき、つなぎ直す間隔
+lag_window = 5                     # 画面に出す遅れは、直近この文数の中央値
 
 [overlay]
 enabled = true
