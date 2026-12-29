@@ -93,6 +93,22 @@ def merge_captions(lines: Sequence[str]) -> str:
     return " ".join(said)
 
 
+def _join(pairs: list[tuple[str, str, int]]) -> list[tuple[str, str, int]]:
+    """分かち書きだけの違い（wait list と waitlist）を、同じとみなす。"""
+    out, i = [], 0
+    while i < len(pairs):
+        for end in range(min(len(pairs), i + 4), i + 1, -1):
+            ref, hyp = ("".join(p[side] for p in pairs[i:end]) for side in (0, 1))
+            if ref == hyp and any(r != h for r, h, _ in pairs[i:end]):
+                out += [(r, r, at) for r, _, at in pairs[i:end] if r]
+                break
+        else:
+            out.append(pairs[i])
+            end = i + 1
+        i = end
+    return out
+
+
 def align(ref: Sequence[str], hyp: Sequence[str], prefix: bool = False) -> list[tuple[str, str, int]]:
     """(正解の語, 出た語, 正解での位置) の列。抜けと余分は空文字。prefix なら、正解の終わりが余っても数えない。"""
     rows = [list(range(len(hyp) + 1))]
@@ -115,7 +131,7 @@ def align(ref: Sequence[str], hyp: Sequence[str], prefix: bool = False) -> list[
         else:
             j -= 1
             out.append(("", hyp[j], i))
-    return out[::-1]
+    return _join(out[::-1])
 
 
 def read_ref(path: Path) -> str:

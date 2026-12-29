@@ -36,7 +36,8 @@ def test_short_pause_does_not_cut(seg):
 
 def test_clicks_and_short_sounds_are_dropped(seg):
     assert feed(seg, [0] * 10 + [1] * 2 + [0] * 30) == []  # 3枠続かない
-    assert feed(seg, [1] * 11 + [0] * 16) == []  # 400ms より短い
+    assert feed(seg, [1] * 8 + [0] * 16) == []  # 300ms より短い
+    assert len(feed(seg, [1] * 10 + [0] * 16)) == 1  # 「Free.」のような一言は残す
 
 
 def test_segments_do_not_share_audio(seg):

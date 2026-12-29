@@ -43,6 +43,12 @@ def test_align_counts_and_shows_differences():
                            "small model today [（なし） → now]"]
 
 
+def test_words_written_apart_or_together_are_the_same():
+    pairs = align(normalize("no sign-up, no waitlist, CS 336 today"), normalize("no signup no wait list CS336 now"))
+    assert [(r, h) for r, h, _ in pairs if r != h] == [("today", "now")]
+    assert sum(bool(r) for r, _, _ in pairs) == 8
+
+
 def test_prefix_ignores_the_part_not_played():
     ref = normalize("one is done and the rest was never played")
     assert len(align(ref, normalize("one is done"), prefix=True)) == 3
