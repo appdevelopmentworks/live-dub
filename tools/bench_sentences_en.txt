@@ -1,0 +1,50 @@
+So let's look at an example.
+That's a great question.
+Let me show you how this works.
+Now, here is the interesting part.
+This is where most people get stuck.
+The key idea is that attention lets the model look at every word at once.
+We split the text into tokens before we send it to the model.
+You don't need a huge dataset to get useful results.
+In 2017, a team at Google introduced the transformer architecture.
+Fine-tuning starts from weights that already know a lot about language.
+If the learning rate is too high, the loss will jump around and never settle.
+Think of the embedding as a map where similar words live close together.
+The first thing I always do is look at the data with my own eyes.
+We trained the model for three days on eight GPUs.
+Notice that the accuracy went from 72 percent to 89 percent.
+What happens if we remove this layer completely?
+Well, you know, it's kind of like teaching a child to ride a bike.
+The model doesn't actually understand the question, it predicts the next token.
+Before we go any further, make sure you have Python installed.
+Open your terminal and type the following command.
+This function takes two arguments and returns a single number.
+You can think of the context window as the model's short-term memory.
+The problem is that long documents don't fit into the context window.
+So instead of sending everything, we only retrieve the parts that matter.
+That's basically what retrieval augmented generation means.
+I made this mistake myself when I was starting out.
+The good news is that you can fix it with one line of code.
+Always keep a separate test set that the model has never seen.
+Otherwise, you're just measuring how well it memorized the answers.
+Overfitting means the model does well on training data but fails on new data.
+There are three reasons why this approach works better in practice.
+First, it's much cheaper because we reuse the same computation.
+Second, the answers are easier to check since we can see the source.
+And third, we can update the knowledge without training the model again.
+Let's go back to the slide with the diagram for a second.
+The arrows show how information flows from the encoder to the decoder.
+Each head learns to pay attention to a different kind of relationship.
+Some heads track grammar, while others track which pronoun refers to which noun.
+This paper was published in March, and it already has over a thousand citations.
+Smaller models are getting surprisingly good at these tasks.
+You can run this on your laptop, but it will be a little slow.
+Quantization makes the model smaller by storing each weight with fewer bits.
+You lose a bit of quality, but most of the time you won't notice.
+The latency matters more than the throughput when a person is waiting.
+If a user has to wait more than three seconds, they usually give up.
+So we stream the output one token at a time instead of waiting for the end.
+Don't worry if this doesn't make sense yet, we'll come back to it later.
+For homework, try changing the temperature and see how the output changes.
+When you compare two models, use the same prompts and the same settings, or the numbers won't mean anything.
+Thanks for listening, and I'll see you in the next lecture.

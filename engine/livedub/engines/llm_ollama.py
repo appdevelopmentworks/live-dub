@@ -56,6 +56,9 @@ class OllamaLlm:
     def model_names(self) -> list[str]:
         return [m["name"] for m in self._request("GET", "/api/tags")["models"]]
 
+    def is_loaded(self) -> bool:
+        return any(m["name"] == self._cfg["model"] for m in self._request("GET", "/api/ps")["models"])
+
     def thinking(self) -> dict[str, Any]:
         """モデルが受け付ける think の値と既定値。考えないモデルなら空。"""
         return self._request("POST", "/api/show", json={"model": self._cfg["model"]}).get("thinking") or {}
