@@ -1,0 +1,30 @@
+# データ
+data/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+measurements/raw/
+*.wav
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+engine/dist/
+engine/build/
+
+# Node / Next.js
+node_modules/
+apps/ui/.next/
+apps/ui/out/
+
+# Tauri / Rust
+apps/desktop/src-tauri/target/
+apps/desktop/src-tauri/binaries/
+
+# モデル（Hugging Face のキャッシュなど）
+models/
+
+# OS
+.DS_Store
+Thumbs.db

@@ -1,0 +1,109 @@
+# LiveDub（仮称）使うエンジンの事実と要確認
+
+最終更新: 2026-12-29（2026-12-29 に各公式ページ・リポジトリで確認）
+
+ここに書いたことは、実装の前提です。「要確認」は段階0〜4で実際に測り、分かったら書き換えます。
+
+## 1. 音の取り込み：Windows のアプリ単位の録音（プロセスループバック）
+
+**分かっていること**
+
+- `ActivateAudioInterfaceAsync` に `AUDIOCLIENT_ACTIVATION_PARAMS`（種類 `AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK`）と `AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS` を渡して使う。
+- `PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE`：指定したプロセスとその子プロセスの音だけを拾う。
+- `PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE`：指定したプロセスとその子プロセスの音を除いて、残りを全部拾う。
+- 必要な OS は Windows 10 Build 20348 以降（Windows 11 は満たす）。
+- 特定の出力機器に結びつかない（出力先ごとに取り込みを作らなくてよい）。
+- 対象のプロセスが音を出していないときは無音が届く。
+- Rust の `wasapi` クレート（最新 0.28.0、2026-11-28）に、単一アプリの音を録る例 `record_application` がある。
+
+**要確認**
+
+| # | 何を | どう確かめるか | 段階 |
+|---|---|---|---|
+| C1 | `wasapi` クレートでのアプリ単位の録音の関数名と、include / exclude の指定方法 | `record_application` の例を読んで動かす | 0 |
+| C2 | 届く音の形式（標本化周波数、チャンネル数、float か） | 受け取った形式を記録して見る | 0 |
+| C3 | ブラウザ（Chrome / Edge）の音が、親プロセスの指定で拾えるか（音は子プロセスから出ることがある） | Chrome で YouTube を流して include で拾う | 1 |
+| C4 | アプリの音量（ISimpleAudioVolume）を下げると、アプリ単位の録音の音も小さくなるか | 1kHz の音を流し、音量 1.0 と 0.3 で録った音の大きさ（RMS）を比べる | 3 |
+| C5 | Windows 全体の音量（マスター）を変えると録った音の大きさが変わるか | 同上 | 3 |
+
+出典：Microsoft Learn「PROCESS_LOOPBACK_MODE」「Application loopback audio capture」「Loopback Recording」「Session Volume Controls」、docs.rs の wasapi クレート。
+
+## 2. 文字起こし：faster-whisper
+
+**分かっていること**
+
+- CTranslate2 で動く Whisper。GPU（CUDA）で float16 が使える。LinguaCast でも使っている。
+- 流しながらの文字起こしの代表的なやり方は2つ。
+  - **whisper_streaming（LocalAgreement）**：同じ文字が2回続けて出たら確定させる方式。faster-whisper を推奨の裏方にしている。長い話で約 3.3 秒の遅れと報告されている。作者は「2025 年には古くなりつつあり、SimulStreaming に置き換わる」と書いている。
+  - **SimulStreaming（AlignAtt）**：Whisper の注意の向きで「どこまで聞いた音を書いたか」を見て止める方式。作者の言では whisper_streaming の約 5 倍速い。ただし裏方は PyTorch 版の Whisper で、faster-whisper ではない。large-v3 で 10GB 以上の VRAM を推奨。ライセンスは MIT。
+- LiveDub は最初、**無音で区切って区切りごとに faster-whisper にかける方式**にする（`docs/pipeline.md` §3〜5）。理由：読み上げには確定した文が要るので、途中の文字を早く確定させる利点が小さい。講座は文の切れ目で短い無音が入ることが多い。仕組みが単純で、遅れの内訳を測りやすい。
+- 段階5で、遅れが目標に届かない場合に SimulStreaming を ASR エンジンの1つとして足して比べる（ASR を差し替えられる作りにしておくのはこのため）。
+
+**要確認**
+
+| # | 何を | どう確かめるか | 段階 |
+|---|---|---|---|
+| A1 | RTX 5090（Blackwell）で faster-whisper の GPU 実行が動くか（CTranslate2 と CUDA・cuDNN の版） | `livedub-engine check` | 0 |
+| A2 | large-v3 の float16 で、5 秒・8 秒の区切りの文字起こしにかかる時間と VRAM | measurement の M2 | 0 |
+| A3 | large-v3-turbo、distil 系のモデルとの速さと精度の差 | measurement の M4 | 2 |
+| A4 | ライブキャプションとの精度の差（公開の比較は見つからなかった） | measurement の M4 | 2 |
+
+出典：GitHub ufal/whisper_streaming、ufal/SimulStreaming、論文「Turning Whisper into Real-Time Transcription System」（arXiv 2307.14743）。
+
+## 3. 翻訳：Ollama の muse-glimmer-1.5
+
+**分かっていること（Meta の発表を伝える記事による）**
+
+- 30B のデンス（MoE ではない）モデル。ライセンスは Apache 2.0。画像・動画の入力もできる。文脈は最大 100 万トークン。
+- Ollama では `ollama run muse-glimmer-1.5`。ライブラリのページでダウンロード 19GB。
+- 考える量（reasoning effort）は low から xhigh まで選べる（Meta の説明）。
+- RTX 5090 での速さは INT4 で約 272 トークン／秒、NVFP4 で約 259 トークン／秒（入力 128 トークン、1件ずつ）。**ただしこれは DFlash-2 という先読みの高速化を使った値**で、Ollama で同じ速さが出るかは分からない。
+- 英語以外の成績は英語より下がる（Omnilingual GAIA で英語 84.0、英語以外 73.0）。日本語だけの成績、翻訳の成績は見つからなかった。
+
+**Ollama 側の事実**
+
+- `/api/chat` の `think` に `true` / `false` / 段階名（例：gpt-oss は low / medium / high）を渡せる。モデルが受け付ける値は `/api/show` の `thinking` の値で分かる。知らない段階名を送るとモデルの既定になる。
+
+**要確認**
+
+| # | 何を | どう確かめるか | 段階 |
+|---|---|---|---|
+| L1 | `muse-glimmer-1.5:latest` の `/api/show` で `think` に何が使えるか（low が使えるか、false で切れるか） | `livedub-engine check` | 0 |
+| L2 | Ollama での実際の速さ（最初のトークンまで、1文の訳が終わるまで） | measurement の M2 | 0 |
+| L3 | think を low にした場合と false にした場合の、速さと訳の質の差 | measurement の M5 | 4 |
+| L4 | faster-whisper と同時に載せたときの VRAM | `nvidia-smi` | 0 |
+
+出典：SmartScope「Muse Glimmer 1.5」（Meta の 2026-12-18 の研究ブログを要約した記事）、Ollama ドキュメント「Thinking」。
+
+## 4. 読み上げ：AivisSpeech Engine
+
+**分かっていること（GitHub Aivis-Project/AivisSpeech-Engine）**
+
+- 既定のポートは 10101。API の説明は `http://127.0.0.1:10101/docs`。
+- VOICEVOX と同じ呼び方：`POST /audio_query?speaker=` で AudioQuery を作り、`POST /synthesis?speaker=` で WAV を作る。`GET /speakers` で話者とスタイルの id。**id は固定ではない**。
+- `intonationScale` は VOICEVOX と意味が違い、選んだスタイルの感情の強さ（0.0〜2.0、既定 1.0）。
+- `tempoDynamicsScale` は AivisSpeech だけの項目（話す速さの緩急、0.0〜2.0、既定 1.0）。
+- `pitchScale` は 0.0 から変えると音質が落ちることがある。`pauseLength` と `pauseLengthScale` は受け付けるが無視される。
+- `--use_gpu` で GPU モード（Windows は DirectML）。内蔵 GPU だけの PC は CPU のほうが速いことが多い。
+- 1人が普通の PC で使う前提の作りで、大量の同時要求向けではない。
+- エンジン自体には流しながら合成する機能はない（ストリーミングは Aivis Cloud API の機能）。
+- Shin さんの読み間違い比較（2026-12-20）では、AivisSpeech は誤読が少なかった。
+
+**要確認**
+
+| # | 何を | どう確かめるか | 段階 |
+|---|---|---|---|
+| T1 | `speedScale` が効くか、1.5 倍で聞き取れるか | 同じ文を 1.0 / 1.25 / 1.5 倍で作って聞く。音の長さを測る | 0 |
+| T2 | `prePhonemeLength` / `postPhonemeLength` が効くか | 0.05 と既定値で音の長さを比べる | 0 |
+| T3 | 1文（20〜40字）の合成にかかる時間（CPU モードと GPU モード） | measurement の M2 | 0 |
+| T4 | 日本語の字数あたりの読み上げ時間（`ja_chars_per_sec` を決めるため） | 50 文を 1.0 倍で作り、字数と秒数から求める | 4 |
+
+## 5. 予備のエンジン
+
+| 種類 | 名前 | つなぎ方 | 用途 |
+|---|---|---|---|
+| TTS | VOICEVOX ENGINE | VOICEVOX 互換（:50021）。AivisSpeech と同じコード | 声の好みで |
+| TTS | Irodori-studio | OpenAI 互換の `POST /v1/audio/speech`（:50221、model `irodori-tts`）。Shin さんが 2026-12-18 に動くのを確認済み | 声を作る・まねる用途。速さは要実測 |
+| LLM | LM Studio、Muse Inference | OpenAI 互換の `/v1/chat/completions` | Ollama より速い場合の比較用 |
+| ASR | SimulStreaming | 段階5で必要なら | 遅れを詰めたいとき |
+| ASR | mlx-whisper | 段階6（Mac） | Mac で GPU を使うため |

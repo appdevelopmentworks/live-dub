@@ -1,0 +1,222 @@
+# LiveDub（仮称）技術設計
+
+最終更新: 2026-12-29
+
+## 1. 構成の全体
+
+```mermaid
+flowchart LR
+  APP[取り込み元のアプリ<br/>ブラウザ・Zoom など] -->|音| WIN[Windows の音声エンジン]
+  WIN -->|プロセスループバック| CAP[Rust: capture<br/>48kHz float → 16kHz mono]
+  CAP -->|WebSocket バイナリ<br/>20ms ごと| SEG[engine: VAD と区切り]
+  SEG --> ASR[faster-whisper]
+  ASR --> SEN[文に組み直す]
+  SEN --> LLM[Ollama<br/>muse-glimmer-1.5]
+  LLM --> TTSQ[読み上げの順番待ち]
+  TTSQ --> TTS[AivisSpeech Engine<br/>:10101]
+  TTS --> PLY[engine: 再生<br/>sounddevice]
+  PLY -->|読み上げ開始・終了| DUCK[Rust: ダッキング<br/>アプリの音量]
+  DUCK -.->|音量| APP
+  SEN -->|WebSocket| UI[Next.js 画面<br/>Tauri WebView]
+  LLM -->|WebSocket| UI
+  PLY -->|WebSocket| UI
+  SEN --> DB[(SQLite)]
+  LLM --> DB
+  PLY --> DB
+```
+
+| 部分 | 技術 | 役割 |
+|---|---|---|
+| shell | Tauri 2（Rust） | ウィンドウ（メイン・字幕の小窓）、engine の起動・監視・終了、**音の取り込み**、**アプリの音量操作（ダッキングと復元）**、全体のショートカット |
+| ui | Next.js（App Router、`output: 'export'`）＋ TypeScript | 画面 |
+| engine | Python 3.12、uv 管理、FastAPI ＋ uvicorn | 区切り、文字起こし、翻訳、読み上げの順番待ち、再生、遅れの制御、記録 |
+| 外部のローカルサービス | Ollama（:11434）、AivisSpeech Engine（:10101） | 翻訳と音声合成。LiveDub は起動しない（本人が起動しておく）。起動しているかを確かめて案内する |
+| データ | SQLite（WAL）。`data/livedub.sqlite` 1つ | 設定、セッション、文、時刻 |
+
+ネットワークは 127.0.0.1 のみ。
+
+### 1.1 なぜ取り込みとダッキングを Rust に置くか
+
+- アプリ単位の録音（`ActivateAudioInterfaceAsync` ＋ `AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS`）は COM の非同期の初期化が要り、Python からは扱いにくい。Rust の `wasapi` クレートに単一アプリの録音の例（`record_application`）がある。
+- engine が落ちても音量を元に戻せるよう、音量を触る側（Rust）が「下げる前の値」を持つ。
+
+### 1.2 なぜ再生を engine に置くか
+
+- 読み上げの順番待ち・速さの調整・遅れの計測を1か所で扱うため。
+- engine は Tauri の子プロセスなので、「LiveDub 以外の全部の音」を拾う方式でも、LiveDub のプロセスツリーを除けば読み上げの音は入らない。**engine を Tauri の子プロセスとして起動することは必須**（別に起動した engine の音は除けない）。
+
+## 2. フォルダ構成
+
+```
+live-dub/
+├─ CLAUDE.md
+├─ README.md
+├─ config/
+│  └─ livedub.example.toml
+├─ docs/
+├─ apps/
+│  ├─ desktop/                   # Tauri 2（src-tauri）
+│  │  └─ src-tauri/
+│  │     ├─ src/
+│  │     │  ├─ main.rs
+│  │     │  ├─ sidecar.rs        # engine の起動・監視・終了
+│  │     │  ├─ capture/
+│  │     │  │  ├─ mod.rs         # Capture トレイト
+│  │     │  │  ├─ win_process.rs # プロセスループバック（include / exclude）
+│  │     │  │  └─ resample.rs    # 48kHz → 16kHz、ステレオ → モノラル
+│  │     │  ├─ sessions.rs       # 音を出しているアプリの一覧（IAudioSessionManager2）
+│  │     │  ├─ duck.rs           # 音量を下げる・戻す・異常終了後の復元
+│  │     │  └─ hotkeys.rs
+│  │     └─ tauri.conf.json
+│  └─ ui/                        # Next.js
+│     ├─ app/                    # 画面（main, overlay, history, settings, measure）
+│     ├─ components/
+│     └─ lib/                    # WebSocket、型
+├─ engine/
+│  ├─ pyproject.toml
+│  ├─ livedub/
+│  │  ├─ main.py                 # FastAPI、起動引数、check コマンド
+│  │  ├─ api/                    # REST と WebSocket
+│  │  ├─ sources/                # 入力：ws（Rust から）、file（WAV）
+│  │  ├─ pipeline/
+│  │  │  ├─ vad.py               # silero-vad
+│  │  │  ├─ segmenter.py         # 区切り（無音・最長・強制分割）
+│  │  │  ├─ partial.py           # 話している途中の字幕
+│  │  │  ├─ sentence.py          # 文に組み直す（保留と結合）
+│  │  │  ├─ translate.py         # プロンプト、文脈、用語集、要約訳
+│  │  │  ├─ speak.py             # 読み上げの順番待ち、先読み合成
+│  │  │  ├─ pacing.py            # 遅れの制御（速さ・要約・飛ばす）
+│  │  │  └─ lag.py               # 時刻の記録と集計
+│  │  ├─ engines/
+│  │  │  ├─ base.py              # AsrEngine / LlmEngine / TtsEngine の共通インターフェース
+│  │  │  ├─ asr_faster_whisper.py
+│  │  │  ├─ llm_ollama.py
+│  │  │  ├─ llm_openai_compat.py # LM Studio など
+│  │  │  ├─ tts_voicevox_compat.py  # AivisSpeech と VOICEVOX
+│  │  │  ├─ tts_openai_compat.py    # Irodori-studio の /v1/audio/speech
+│  │  │  └─ fake.py              # テスト用の偽物
+│  │  ├─ playback.py             # sounddevice で再生、再生開始・終了の通知
+│  │  ├─ store.py                # SQLite
+│  │  └─ export.py               # SRT / Markdown
+│  └─ tests/
+├─ tools/
+│  ├─ livecaptions_dump.py       # ライブキャプションの字幕を書き出す（比較用。measurement.md）
+│  └─ wer.py                     # 単語誤り率の計算
+├─ samples/                      # 検証用の音声と正解の字幕（git に入れない。置き場所だけ）
+└─ data/                         # git に入れない
+```
+
+## 3. プロセスと起動の順番
+
+1. Tauri が起動し、`data/duck_state.json` に「下げたままの音量」が残っていれば元に戻す。
+2. Tauri が engine を子プロセスとして起動（開発時は `uv run livedub-engine --port 0`）。engine は使ったポートを標準出力の1行目に `PORT=xxxxx` で出す。
+3. engine が `check` を走らせる：GPU、faster-whisper のモデルの読み込み、Ollama（`/api/tags`、`/api/show`）、AivisSpeech（`/speakers`）。結果を画面に出す。
+4. 本人が取り込み元のアプリを選んで「開始」を押すと、Rust が取り込みを始め、engine の `/ws/audio` に音を送る。
+
+## 4. Rust と engine のやりとり
+
+### 4.1 音（Rust → engine）
+
+- WebSocket `ws://127.0.0.1:{port}/ws/audio`、バイナリ。
+- 1つのメッセージ＝ 20ms 分（320 サンプル）の 16kHz・モノラル・float32 リトルエンディアン。先頭に 8 バイトの取り込み時刻（Rust の単調時計のマイクロ秒、u64）。
+- 取り込み時刻は engine の時計と揃えるため、開始時に `/api/clock`（engine の単調時計を返す）を3回叩いて差を求め、以降は Rust 側の時刻を engine の時計に直してから送る。
+
+### 4.2 ダッキング（engine → Rust）
+
+- engine の WebSocket `/ws/control` で、再生の開始・終了を `{"type":"tts_start","utt":123}` / `{"type":"tts_end","utt":123}` として Rust に送る。
+- Rust の `duck.rs` は、開始で `fade_ms` かけて `duck_level` まで下げ、最後の終了から `release_ms` たったら戻す。
+- 下げている間、Rust は取り込んだ音に `1 / duck_level` を掛けて戻してから送る（`docs/pipeline.md` §7）。今どれだけ下げているかを音のメッセージにも付ける（ヘッダーの 9 バイト目以降に f32 で現在の倍率）。
+
+### 4.3 画面向け（engine → ui）
+
+WebSocket `/ws/events`。JSON。
+
+| type | 中身 |
+|---|---|
+| `partial` | 話している途中の英語（確定前） |
+| `source` | 確定した英語の文（id、テキスト、音の開始・終了時刻） |
+| `translation` | 訳（id、テキスト、要約訳かどうか） |
+| `speaking` | 読み上げの開始・終了（id、速さ） |
+| `lag` | 直近の遅れ、たまり、各段階の時間 |
+| `status` | 各エンジンの状態、GPU メモリ |
+| `error` | エラーの説明（画面に出す文） |
+
+### 4.4 REST（ui → engine）
+
+| メソッド | パス | 用途 |
+|---|---|---|
+| GET | `/api/health` | 生きているか |
+| GET | `/api/check` | 疎通確認の結果 |
+| GET/PUT | `/api/settings` | 設定 |
+| GET | `/api/tts/speakers` | 話者とスタイルの一覧 |
+| POST | `/api/tts/preview` | 選んだ声で試しに読む |
+| GET/PUT | `/api/glossary` | 用語集 |
+| POST | `/api/session/start` / `stop` | セッションの開始・終了 |
+| POST | `/api/speak/pause` / `resume` / `skip` | 読み上げの操作 |
+| GET | `/api/sessions` | 履歴の一覧 |
+| GET | `/api/sessions/{id}/export?format=srt-ja|srt-en|srt-both|md` | 書き出し |
+| GET | `/api/sessions/{id}/lag` | 遅れの集計（measurement 画面用） |
+
+## 5. DB（SQLite）
+
+```sql
+CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+
+CREATE TABLE sessions (
+  id INTEGER PRIMARY KEY,
+  started_at TEXT, ended_at TEXT,
+  source_kind TEXT,            -- process_include | process_exclude | file
+  source_name TEXT,            -- アプリ名やファイル名
+  asr TEXT, llm TEXT, tts TEXT, -- 使ったエンジンとモデル（JSON）
+  settings_json TEXT,          -- そのときの設定の写し
+  note TEXT
+);
+
+CREATE TABLE segments (        -- 文字起こしにかけた音のかたまり
+  id INTEGER PRIMARY KEY, session_id INTEGER,
+  audio_start_ms INTEGER, audio_end_ms INTEGER,   -- 音の時刻（セッション開始からの ms）
+  cut_reason TEXT,             -- silence | max_len | flush
+  asr_start_ms INTEGER, asr_end_ms INTEGER,
+  text TEXT, avg_logprob REAL, no_speech_prob REAL,
+  dropped INTEGER DEFAULT 0, drop_reason TEXT      -- 勝手な文と判断して捨てたか
+);
+
+CREATE TABLE utterances (      -- 訳と読み上げの単位（文）
+  id INTEGER PRIMARY KEY, session_id INTEGER,
+  segment_ids TEXT,            -- どの区切りから作ったか（JSON 配列）
+  src_text TEXT, src_end_ms INTEGER,               -- 英語の文が話し終わった時刻
+  ready_ms INTEGER,            -- 文として確定した時刻
+  llm_start_ms INTEGER, llm_first_token_ms INTEGER, llm_end_ms INTEGER,
+  ja_text TEXT, mode TEXT,     -- full | summary | skipped
+  tts_start_ms INTEGER, tts_end_ms INTEGER,
+  audio_sec REAL, speed REAL,
+  play_start_ms INTEGER, play_end_ms INTEGER,
+  backlog_sec_at_enqueue REAL
+);
+
+CREATE TABLE glossary (en TEXT PRIMARY KEY, ja TEXT NOT NULL, note TEXT);
+
+CREATE TABLE ratings (         -- 訳の評価（measurement.md）
+  utterance_id INTEGER PRIMARY KEY, score INTEGER, comment TEXT
+);
+```
+
+時刻はすべて engine の単調時計をセッション開始からの ms に直した値。壁時計（ISO 時刻）は sessions にだけ持つ。
+
+## 6. GPU のメモリの見積もり（RTX 5090・32GB）
+
+| 載せるもの | 目安 | 根拠・備考 |
+|---|---|---|
+| muse-glimmer-1.5（Ollama） | 19GB ＋ 作業領域と文脈の分 | Ollama のライブラリでダウンロード 19GB。文脈の長さ（`num_ctx`）を 8192 に絞って文脈の分を小さくする |
+| faster-whisper large-v3（float16） | 数 GB | 段階0で実測する |
+| AivisSpeech Engine（GPU モード） | 小さい | Windows では DirectML。CPU モードでも速さが足りるなら CPU にして GPU を空ける |
+| Windows・ブラウザ | 1〜2GB | |
+
+足りないときの順番：① `num_ctx` をさらに絞る ② faster-whisper を `large-v3-turbo` や `int8_float16` にする ③ AivisSpeech を CPU モードにする。どれにしたかは `docs/measurements.md` に残す。
+
+## 7. Mac への持ち出し（段階6の前提）
+
+- 取り込み：ScreenCaptureKit の音声取り込み（アプリ単位で選べる）を Rust から使う。`capture/mac_sck.rs` を足すだけで済むよう、`Capture` トレイトを最初から用意しておく。
+- 文字起こし：faster-whisper は Mac で GPU が効かないので、`asr_mlx_whisper.py` を足す。
+- 翻訳：24GB では muse-glimmer-1.5（19GB）と他を同時に載せるのは厳しい見込み。軽いモデルを設定で選ぶ。
+- 読み上げ：AivisSpeech は Mac 版がある。再生と音量操作は Mac 用を別に作る（ダッキングは最初は無しでもよい）。
