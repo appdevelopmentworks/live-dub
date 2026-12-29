@@ -1,0 +1,21 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "LiveDub",
+  "version": "0.0.1",
+  "identifier": "local.livedub.desktop",
+  "build": {
+    "beforeDevCommand": "npm --prefix ../ui run dev",
+    "devUrl": "http://localhost:3410",
+    "beforeBuildCommand": "npm --prefix ../ui run build",
+    "frontendDist": "../../ui/out"
+  },
+  "app": {
+    "windows": [
+      { "label": "main", "title": "LiveDub", "width": 960, "height": 720, "minWidth": 640, "minHeight": 480 }
+    ],
+    "security": {
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost http://127.0.0.1:* ws://127.0.0.1:*; style-src 'self' 'unsafe-inline'; img-src 'self' data:"
+    }
+  },
+  "bundle": { "active": false, "icon": ["icons/icon.ico"] }
+}

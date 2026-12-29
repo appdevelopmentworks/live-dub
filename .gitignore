@@ -32,3 +32,8 @@ Thumbs.db
 # 検証用の音声と字幕（置き場所だけ残す）
 samples/*
 !samples/.gitkeep
+
+# 自動で作られるもの
+apps/ui/next-env.d.ts
+*.tsbuildinfo
+apps/desktop/src-tauri/gen/

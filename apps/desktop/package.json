@@ -1,0 +1,12 @@
+{
+  "name": "livedub-desktop",
+  "private": true,
+  "version": "0.0.1",
+  "scripts": {
+    "postinstall": "npm --prefix ../ui install",
+    "tauri": "tauri"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.1"
+  }
+}

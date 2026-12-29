@@ -13,8 +13,8 @@ from .. import __version__
 from ..check import run_checks, to_json
 from ..config import Config
 
-# 画面の出どころ：開発時の Next.js と、組み込んだときの Tauri（Windows / Mac）
-UI_ORIGINS = ["http://localhost:3000", "http://tauri.localhost", "tauri://localhost"]
+# 画面の出どころ：開発時の Next.js（3000 番は他の開発と重なりやすいので 3410）と、組み込んだときの Tauri（Windows / Mac）
+UI_ORIGINS = ["http://localhost:3410", "http://tauri.localhost", "tauri://localhost"]
 
 
 def create_app(config: Config) -> FastAPI:

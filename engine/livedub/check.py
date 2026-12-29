@@ -36,8 +36,8 @@ def check_gpu(config: Config) -> list[CheckItem]:
     try:
         info = gpu_info()
     except pynvml.NVMLError as e:
-        return [CheckItem(g, "GPU", "fail", f"NVIDIA の GPU が見つかりません: {e}", "NVIDIA のドライバを入れてください")]
-    items = [CheckItem(g, "GPU", "ok", f"{info.name}（ドライバ {info.driver}）、"
+        return [CheckItem(g, "機種", "fail", f"NVIDIA の GPU が見つかりません: {e}", "NVIDIA のドライバを入れてください")]
+    items = [CheckItem(g, "機種", "ok", f"{info.name}（ドライバ {info.driver}）、"
                        f"VRAM の空き {(info.total_mib - info.used_mib) / 1024:.1f} / {info.total_mib / 1024:.1f} GB")]
     try:
         items.append(CheckItem(g, "cuBLAS", "ok", str(preload_cublas() or "対象外（Windows 以外）")))

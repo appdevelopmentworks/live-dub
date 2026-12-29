@@ -30,8 +30,8 @@ def test_api(config, monkeypatch):
     assert client.get("/api/check").json() == {
         "ok": False, "items": [{"group": "g", "name": "n", "status": "fail", "detail": "d", "fix": "f"}]}
     assert client.get("/api/health", headers={"host": "example.com"}).status_code == 400
-    r = client.get("/api/health", headers={"origin": "http://localhost:3000"})
-    assert r.headers["access-control-allow-origin"] == "http://localhost:3000"
+    r = client.get("/api/health", headers={"origin": "http://localhost:3410"})
+    assert r.headers["access-control-allow-origin"] == "http://localhost:3410"
 
 
 @pytest.mark.parametrize("status,code", [("ok", 0), ("warn", 0), ("fail", 1)])

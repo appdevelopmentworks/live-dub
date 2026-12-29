@@ -1,0 +1,22 @@
+{
+  "name": "livedub-ui",
+  "private": true,
+  "version": "0.0.1",
+  "scripts": {
+    "dev": "next dev -H localhost -p 3410",
+    "build": "next build",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "2.13.0",
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "typescript": "7.1.2"
+  }
+}
