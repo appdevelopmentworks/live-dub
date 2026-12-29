@@ -26,7 +26,7 @@ from .lag import lag_sec, sections_sec
 from .pacing import SUMMARY, Pacer
 from .partial import AsrInbox, Partial, PartialTimer
 from .segmenter import FRAME_SAMPLES, SAMPLE_RATE, Segment, Segmenter
-from .sentence import Sentence, SentenceBuilder, Source, Token, find_cut
+from .sentence import Sentence, SentenceBuilder, Source, Token, find_cut, prompt_tail
 from .speak import Gate, Speaker
 from .translate import budget_chars, build_messages, clean_output
 
@@ -168,13 +168,14 @@ class Session:
     def _transcribe(self) -> None:
         cfg, asr = self._config["asr"], self._engines.asr
         terms = ", ".join(g["en"] for g in self._glossary)
-        tail = ""  # 直前に確定した文字の終わり
+        said = ""  # 直前に確定した文字の終わり
         while (item := self._inbox.get()) is not None:
             kind, body = item
             if kind == "partial":
                 self._look_ahead(body)
                 continue
             segment, row = body
+            tail = prompt_tail(said, cfg["prompt_tail_chars"], self._config["sentence"]["abbreviations"])
             row.asr_start_ms = self._clock.now_ms()
             try:
                 result = asr.transcribe(segment.audio, prompt=" ".join(filter(None, [terms and f"{terms}.", tail])) or None)
@@ -189,7 +190,7 @@ class Session:
             self._store.save(row)
             self._asr_times[row.id] = row
             if not row.dropped:
-                tail = f"{tail} {row.text}"[-cfg["prompt_tail_chars"]:]
+                said = f"{said} {row.text}"[-cfg["prompt_tail_chars"]:]
                 self._texts.put((self._tokens(result, row), row))
 
     def _look_ahead(self, partial: Partial) -> None:

@@ -60,7 +60,7 @@ segments, info = model.transcribe(
     beam_size=5,
     vad_filter=False,           # 区切りは §3 で済ませている
     condition_on_previous_text=False,  # 前の文に引きずられて同じ文を繰り返す癖を避ける
-    initial_prompt=prompt,      # 直前の確定文の末尾 200 字＋用語集の英語の語
+    initial_prompt=prompt,      # 用語集の英語の語＋直前の確定文の末尾 200 字（文末が1つもなければ渡さない。§11）
     without_timestamps=True,
 )
 ```
@@ -265,3 +265,4 @@ POST /synthesis?speaker={style_id}   body: AudioQuery
 | 2026-12-29 | 合成した声の前後の無音を切る（`trim_below_dbfs`） | なし → −40dBFS 未満を切る | 同じ音で 8.74 → 8.03 秒（9割は 11.26 → 9.26 秒） |
 | 2026-12-29 | 早く切るときの位置 | いちばん声らしくない枠 → 声が途切れた枠だけ。なければ待つ | 実際の講座で「2025」が3回「2020」になった。内蔵の英語の声で作った 16 文でも再現し、直した後は年と数字がすべて正しくなった |
 | 2026-12-29 | `[duck] compensate` | "auto" → true | 録音も同じ割合で小さくなる。30% に下げても語の誤りは 3.1% のままで、掛け戻しても悪くならない（measurements.md の段階3） |
+| 2026-12-29 | 文字起こしに渡す直前の文字（`prompt_tail`） | いつも渡す → 文末が1つもなければ渡さない | 実際の講座で、句読点のない文が一度出ると、それを手本にして 5 分以上句読点なしが続き、文が途中で切れて意味が逆の訳も出た（measurements.md の「句読点が消える不具合」） |

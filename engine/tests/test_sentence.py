@@ -1,7 +1,7 @@
 import pytest
 
 from livedub.engines.base import Word
-from livedub.pipeline.sentence import SentenceBuilder, Source, find_cut
+from livedub.pipeline.sentence import SentenceBuilder, Source, find_cut, prompt_tail
 
 
 @pytest.fixture
@@ -135,3 +135,19 @@ def test_early_cut_ends_the_sentence_even_without_a_period(b):
     assert texts(b.add(toks("We go to the next step", src(1)), "sentence", 0)) == ["We go to the next step"]
     assert texts(b.add(toks("because it is a long one,", src(2)), "clause", 0)) == ["because it is a long one,"]
     assert b.next_deadline_ms is None
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("We build it. and then we go on", "We build it. and then we go on"),
+    ("and then we go on to build it", ""),  # 句読点のない文を手本にすると、次もその次も句読点なしになる
+    ("We met Dr. Smith and we go on", ""),
+    ("", ""),
+])
+def test_prompt_tail_needs_a_sentence_end(config, text, expected):
+    assert prompt_tail(text, 200, config["sentence"]["abbreviations"]) == expected
+
+
+def test_prompt_tail_looks_only_at_the_last_part(config):
+    text = "This one is done. " + "and we go on " * 20
+    assert prompt_tail(text, 200, config["sentence"]["abbreviations"]) == ""
+    assert prompt_tail("x" * 300 + " It is done.", 20, config["sentence"]["abbreviations"]) == "xxxxxxxx It is done."

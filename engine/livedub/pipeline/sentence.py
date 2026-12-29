@@ -39,6 +39,15 @@ def find_cut(words: Sequence[Word], asr: dict[str, Any], abbreviations: Collecti
     return clause
 
 
+def prompt_tail(text: str, max_chars: int, abbreviations: Collection[str]) -> str:
+    """次の文字起こしに手本として渡す、直前の文字。文末が1つもなければ渡さない。
+
+    Whisper は手本の書き方をまねるので、句読点のない文を渡すと、その先がずっと句読点なしになる。
+    """
+    tail = text[-max_chars:]
+    return tail if any(is_end(w, abbreviations) for w in tail.split()) else ""
+
+
 @dataclass(frozen=True)
 class Source:
     """どの区切りの、いつの音か（1語ずつ付ける）。"""
