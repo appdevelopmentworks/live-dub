@@ -11,6 +11,7 @@
 - engine：`livedub-engine bench asr|llm|tts`（`docs/measurement.md` M2）。
 - エンジンの共通インターフェースと偽物（`engines/base.py`、`engines/fake.py`）。
 - Rust：開発時は `uv run` で engine を子プロセスとして起動・終了。`PORT=` の行を読んで画面に渡す。
+- Rust：アプリ単位の録音の小さな確認プログラム（`examples/capture_probe.rs`。engines.md C1、C2）。
 
 **確かめること：**
 - check がすべて緑になる。muse-glimmer-1.5 の `think` に使える値が表示される（engines.md L1）。
@@ -36,7 +37,7 @@
 - 画面：取り込み元の選択、開始・停止。
 
 **確かめること：**
-- Chrome で YouTube、Zoom、動画プレーヤーの3つで音が拾える（engines.md C2、C3）。
+- Chrome で YouTube、Zoom、動画プレーヤーの3つで音が拾える（engines.md C3）。
 - 「LiveDub 以外の全部」で、自分の読み上げの音が文字起こしに出てこない（読み上げを流しながら 5 分、英語の音を止めて日本語だけ流し、segments に何も出ないこと）。
 - M4（文字起こしの精度とライブキャプションの比較）を行い、表を書く。
 
@@ -65,7 +66,7 @@ M1 で目標に届かなかった区間から順に手を打つ。候補：
 - 区切り待ち：`silence_end_ms` を 500 → 350ms。文の途中で切れる割合と引き換え。
 - 文字起こし：large-v3-turbo、`beam_size` を 5 → 1〜3。
 - 保留：`hold_max_sec` を 2.0 → 1.2 秒。
-- 翻訳：think を false、プロンプトを短く、文脈を 3 → 1 組、LM Studio や Muse Inference と比べる。
+- 翻訳：考える量を減らす（`think: false` は効かない。engines.md L1）、プロンプトを短く、文脈を 3 → 1 組、LM Studio や Muse Inference と比べる。
 - 合成：AivisSpeech を GPU モード、先読みを 2 つに。
 - ASR の方式：SimulStreaming を ASR エンジンとして足して比べる（engines.md §2）。
 

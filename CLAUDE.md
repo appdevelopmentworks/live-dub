@@ -42,22 +42,31 @@ PC から出ている英語の音声を、アプリ単位で直接拾い、faste
 - データ：SQLite（WAL）。セッションごとの字幕と時刻の記録
 - 開発機：Windows 11、RTX 5090。音の入力がない環境でも `--source file` で WAV を流して全体が動くようにする
 
-## よく使うコマンド（骨組みを作ったら実際のものに書き換える）
+## よく使うコマンド
 
 ```powershell
-# engine 単体（WAV ファイルを入力にして、時刻の記録まで動く）
+# engine
 cd engine
 uv sync
 uv run pytest
-uv run livedub-engine --port 0 --source file --file ..\samples\lecture01.wav
-
-# 疎通確認
 uv run livedub-engine check      # GPU、faster-whisper、Ollama、AivisSpeech の確認
+uv run livedub-engine --port 0   # サーバーだけを起動
+# WAV を流して全体を動かす（段階1で作る）
+# uv run livedub-engine --port 0 --source file --file ..\samples\lecture01.wav
 
-# ui + desktop
+# エンジン単体の速さ（docs/measurement.md M2。結果は data/bench/ に残る）
+uv run livedub-engine bench asr --file ..\samples\lecture01.wav --chunks 3,5,8
+uv run livedub-engine bench llm --sentences ..\tools\bench_sentences_en.txt --think low
+uv run livedub-engine bench tts --sentences ..\tools\bench_sentences_ja.txt --speeds 1.0,1.25,1.5
+uv run livedub-engine bench all --file ..\samples\lecture01.wav
+
+# ui + desktop（npm install は apps/ui の分も入れる。画面の開発サーバーは 3410 番）
 cd apps/desktop
 npm install
 npm run tauri dev
+cd src-tauri
+cargo test
+cargo run --example capture_probe -- chrome.exe   # アプリ単位の録音の確認（--exclude で「以外の全部」）
 ```
 
 ## 進め方

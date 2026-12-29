@@ -14,15 +14,15 @@
 - 必要な OS は Windows 10 Build 20348 以降（Windows 11 は満たす）。
 - 特定の出力機器に結びつかない（出力先ごとに取り込みを作らなくてよい）。
 - 対象のプロセスが音を出していないときは無音が届く。
-- Rust の `wasapi` クレート（最新 0.28.0、2026-11-28）に、単一アプリの音を録る例 `record_application` がある。
+- Rust の `wasapi` クレート（0.29.0、2026-12-28）に、単一アプリの音を録る例 `record_application` がある。
+- **C1（解決、2026-12-29）：** `AudioClient::new_application_loopback_client(pid, include_tree).join()`。`include_tree` が `true` で include、`false` で exclude。1kHz の音で確かめ、include では拾え、exclude では完全に無音になった（`examples/capture_probe.rs`）。COM の初期化は `windows_core::init_mta()`（`wasapi::initialize_mta` は 0.29.0 で非推奨）。
+- **C2（解決、2026-12-29）：** 形式は受け取るのではなく、こちらから指定する。48kHz・2ch・float32（`autoconvert: true`）が通り、10ms ごとに届く。対象が無音のときも無音のデータが同じ間隔で届く。モノラルの音は左右に約 3dB ずつ下がって入る。
 
 **要確認**
 
 | # | 何を | どう確かめるか | 段階 |
 |---|---|---|---|
-| C1 | `wasapi` クレートでのアプリ単位の録音の関数名と、include / exclude の指定方法 | `record_application` の例を読んで動かす | 0 |
-| C2 | 届く音の形式（標本化周波数、チャンネル数、float か） | 受け取った形式を記録して見る | 0 |
-| C3 | ブラウザ（Chrome / Edge）の音が、親プロセスの指定で拾えるか（音は子プロセスから出ることがある） | Chrome で YouTube を流して include で拾う | 1 |
+| C3 | ブラウザ（Chrome / Edge）の音が、親プロセスの指定で拾えるか（音は子プロセスから出ることがある） | Chrome で YouTube を流して include で拾う（`capture_probe`） | 2 |
 | C4 | アプリの音量（ISimpleAudioVolume）を下げると、アプリ単位の録音の音も小さくなるか | 1kHz の音を流し、音量 1.0 と 0.3 で録った音の大きさ（RMS）を比べる | 3 |
 | C5 | Windows 全体の音量（マスター）を変えると録った音の大きさが変わるか | 同上 | 3 |
 
@@ -33,6 +33,11 @@
 **分かっていること**
 
 - CTranslate2 で動く Whisper。GPU（CUDA）で float16 が使える。LinguaCast でも使っている。
+- **A1（解決、2026-12-29）：** RTX 5090（ドライバ 610.88）で動く。faster-whisper 1.2.1 ＋ CTranslate2 4.9.5。
+  - **cuDNN は不要**（CTranslate2 4.6.3 以降。faster-whisper の README は「必要」のまま）。Blackwell 向けのビルドは 4.9.1 から。
+  - 要るのは cuBLAS 12 だけ。`nvidia-cublas-cu12` で入れる。12.9.3.13 には Windows 用がないので 12.9.2.10 に固定。CTranslate2 が見つけられるよう、絶対パスで先に読み込む（`cuda_libs.py`）。
+  - PyAV 19 では音声ファイルを読めない（`metadata_errors` が無くなった）ので `av<19` に固定。
+- 無音1秒を渡すと「Thank you.」を返した。`docs/pipeline.md` §4.1 の「捨てる」処理は必ず要る。
 - 流しながらの文字起こしの代表的なやり方は2つ。
   - **whisper_streaming（LocalAgreement）**：同じ文字が2回続けて出たら確定させる方式。faster-whisper を推奨の裏方にしている。長い話で約 3.3 秒の遅れと報告されている。作者は「2025 年には古くなりつつあり、SimulStreaming に置き換わる」と書いている。
   - **SimulStreaming（AlignAtt）**：Whisper の注意の向きで「どこまで聞いた音を書いたか」を見て止める方式。作者の言では whisper_streaming の約 5 倍速い。ただし裏方は PyTorch 版の Whisper で、faster-whisper ではない。large-v3 で 10GB 以上の VRAM を推奨。ライセンスは MIT。
@@ -43,8 +48,7 @@
 
 | # | 何を | どう確かめるか | 段階 |
 |---|---|---|---|
-| A1 | RTX 5090（Blackwell）で faster-whisper の GPU 実行が動くか（CTranslate2 と CUDA・cuDNN の版） | `livedub-engine check` | 0 |
-| A2 | large-v3 の float16 で、5 秒・8 秒の区切りの文字起こしにかかる時間と VRAM | measurement の M2 | 0 |
+| A2 | large-v3 の float16 で、5 秒・8 秒の区切りの文字起こしにかかる時間と VRAM。**仮の値：0.24 秒・0.33 秒、4.1GB**（合成音声。`docs/measurements.md`） | 実際の講座の音で M2 | 0 |
 | A3 | large-v3-turbo、distil 系のモデルとの速さと精度の差 | measurement の M4 | 2 |
 | A4 | ライブキャプションとの精度の差（公開の比較は見つからなかった） | measurement の M4 | 2 |
 
@@ -63,15 +67,19 @@
 **Ollama 側の事実**
 
 - `/api/chat` の `think` に `true` / `false` / 段階名（例：gpt-oss は low / medium / high）を渡せる。モデルが受け付ける値は `/api/show` の `thinking` の値で分かる。知らない段階名を送るとモデルの既定になる。
+- **L1（解決、2026-12-29、Ollama 0.40.26）：** muse-glimmer-1.5 が受け付ける値は `low` / `medium` / `high` / `xhigh`、**既定は `xhigh`**。
+  - `false` は一覧になく、送っても考えるのは止まらない（速さも考えた量も `low` とほぼ同じ）。考えるのを切る方法は見つかっていない。
+  - 送らないと既定の `xhigh` になり、`num_predict 200` では考えるだけで使い切って訳が空になった。**必ず `low` を送る。**
+  - `num_predict` には考えた分も数えられる。
+- **L2（解決、2026-12-29）：** `low` で 50 文を訳し、1文の終わりまで中央値 0.92 秒、9割 1.22 秒、約 200 トークン／秒。訳の1文字目まで 0.88 秒なので、時間の大半は考えている時間。
+- 載せると VRAM が 19.3GB 増える（`num_ctx 8192`）。`/api/ps` の `size_vram` は 3.3GB と出て当てにならない。
 
 **要確認**
 
 | # | 何を | どう確かめるか | 段階 |
 |---|---|---|---|
-| L1 | `muse-glimmer-1.5:latest` の `/api/show` で `think` に何が使えるか（low が使えるか、false で切れるか） | `livedub-engine check` | 0 |
-| L2 | Ollama での実際の速さ（最初のトークンまで、1文の訳が終わるまで） | measurement の M2 | 0 |
-| L3 | think を low にした場合と false にした場合の、速さと訳の質の差 | measurement の M5 | 4 |
-| L4 | faster-whisper と同時に載せたときの VRAM | `nvidia-smi` | 0 |
+| L3 | 考えないモデルや、考える量を減らす別の方法と、`low` との速さと訳の質の差（`false` は効かない。L1） | measurement の M5 | 4 |
+| L4 | faster-whisper と同時に載せたときの VRAM | `livedub-engine bench all` | 0 |
 
 出典：SmartScope「Muse Glimmer 1.5」（Meta の 2026-12-18 の研究ブログを要約した記事）、Ollama ドキュメント「Thinking」。
 

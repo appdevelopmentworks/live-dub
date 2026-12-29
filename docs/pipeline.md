@@ -100,8 +100,8 @@ Whisper の区切りと文の切れ目は合わないので、確定した文字
 
 - Ollama の `POST /api/chat`、`stream: true`。
 - `keep_alive: -1`（ずっと載せておく。最初の読み込みで数秒待たないため）。
-- `options`: `temperature 0.2`、`num_ctx 8192`、`num_predict 200`。
-- 考える量：起動時に `/api/show` でモデルの `thinking` の値を見て、`"low"` が使えるなら `think: "low"`、使えず `false` が使えるなら `think: false`、どちらもなければ送らない。結果を check に出す。**考えた内容（thinking）は捨て、訳だけを使う。**
+- `options`: `temperature 0.2`、`num_ctx 8192`、`num_predict 800`（考えた分も含む上限。小さいと訳が空になる）。
+- 考える量：起動時に `/api/show` でモデルの `thinking` の値を見て、`"low"` が使えるなら `think: "low"`、使えず `false` が使えるなら `think: false`、どちらもなければ送らない。結果を check に出す（muse-glimmer-1.5 は `low`。送らないと既定の `xhigh` になる）。**考えた内容（thinking）は捨て、訳だけを使う。**
 - 翻訳は1文ずつ順番に行う（並べて投げない。順番が入れ替わらないように、また GPU を取り合わないように）。
 - 時刻：送った時刻、最初のトークンが届いた時刻、終わった時刻を残す。
 
@@ -232,4 +232,4 @@ POST /synthesis?speaker={style_id}   body: AudioQuery
 
 | 日付 | 何を | 前 → 後 | 理由（測った結果） |
 |---|---|---|---|
-| | | | |
+| 2026-12-29 | `[llm] num_predict` | 200 → 800 | 考えた分も数えられ、200 では 50 文中 10 文が途中で切れ、8 文の訳が空になった。600 で 0 文（出力の最大 594 トークン）。余裕をみて 800。1文の時間の中央値は 0.93 → 0.92 秒で変わらない |

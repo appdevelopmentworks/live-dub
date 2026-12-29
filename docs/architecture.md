@@ -67,6 +67,7 @@ live-dub/
 │  │     │  ├─ sessions.rs       # 音を出しているアプリの一覧（IAudioSessionManager2）
 │  │     │  ├─ duck.rs           # 音量を下げる・戻す・異常終了後の復元
 │  │     │  └─ hotkeys.rs
+│  │     ├─ examples/capture_probe.rs  # アプリ単位の録音の確認用
 │  │     └─ tauri.conf.json
 │  └─ ui/                        # Next.js
 │     ├─ app/                    # 画面（main, overlay, history, settings, measure）
@@ -75,7 +76,12 @@ live-dub/
 ├─ engine/
 │  ├─ pyproject.toml
 │  ├─ livedub/
-│  │  ├─ main.py                 # FastAPI、起動引数、check コマンド
+│  │  ├─ main.py                 # 起動引数、サーバーの起動（PORT= を出す）
+│  │  ├─ config.py               # 設定の読み込み。127.0.0.1 以外の接続先を拒否
+│  │  ├─ check.py                # 疎通確認（CLI と /api/check で共用）
+│  │  ├─ bench.py                # エンジン単体の速さ（measurement.md M2）
+│  │  ├─ gpu.py                  # GPU の情報、VRAM の使用量
+│  │  ├─ cuda_libs.py            # cuBLAS の DLL を先に読み込む
 │  │  ├─ api/                    # REST と WebSocket
 │  │  ├─ sources/                # 入力：ws（Rust から）、file（WAV）
 │  │  ├─ pipeline/
@@ -101,7 +107,8 @@ live-dub/
 │  └─ tests/
 ├─ tools/
 │  ├─ livecaptions_dump.py       # ライブキャプションの字幕を書き出す（比較用。measurement.md）
-│  └─ wer.py                     # 単語誤り率の計算
+│  ├─ wer.py                     # 単語誤り率の計算
+│  └─ bench_sentences_{en,ja}.txt  # bench 用の文（各 50 文）
 ├─ samples/                      # 検証用の音声と正解の字幕（git に入れない。置き場所だけ）
 └─ data/                         # git に入れない
 ```
@@ -109,7 +116,7 @@ live-dub/
 ## 3. プロセスと起動の順番
 
 1. Tauri が起動し、`data/duck_state.json` に「下げたままの音量」が残っていれば元に戻す。
-2. Tauri が engine を子プロセスとして起動（開発時は `uv run livedub-engine --port 0`）。engine は使ったポートを標準出力の1行目に `PORT=xxxxx` で出す。
+2. Tauri が engine を子プロセスとして起動（開発時は `uv run livedub-engine --port 0`）。engine は使ったポートを標準出力の1行目に `PORT=xxxxx` で出す（ログは標準エラー）。`uv run` では engine の本体が LiveDub の孫になるので、Windows のジョブオブジェクトに入れ、LiveDub が終わったら（強制終了でも）全部まとめて終わるようにする。
 3. engine が `check` を走らせる：GPU、faster-whisper のモデルの読み込み、Ollama（`/api/tags`、`/api/show`）、AivisSpeech（`/speakers`）。結果を画面に出す。
 4. 本人が取り込み元のアプリを選んで「開始」を押すと、Rust が取り込みを始め、engine の `/ws/audio` に音を送る。
 
@@ -207,10 +214,10 @@ CREATE TABLE ratings (         -- 訳の評価（measurement.md）
 
 | 載せるもの | 目安 | 根拠・備考 |
 |---|---|---|
-| muse-glimmer-1.5（Ollama） | 19GB ＋ 作業領域と文脈の分 | Ollama のライブラリでダウンロード 19GB。文脈の長さ（`num_ctx`）を 8192 に絞って文脈の分を小さくする |
-| faster-whisper large-v3（float16） | 数 GB | 段階0で実測する |
+| muse-glimmer-1.5（Ollama） | 19.3GB（実測） | 文脈の長さ（`num_ctx`）8192 のとき |
+| faster-whisper large-v3（float16） | 4.1GB（実測の最大） | `int8_float16` で 2.3GB、`large-v3-turbo` で 2.2GB |
 | AivisSpeech Engine（GPU モード） | 小さい | Windows では DirectML。CPU モードでも速さが足りるなら CPU にして GPU を空ける |
-| Windows・ブラウザ | 1〜2GB | |
+| Windows・ブラウザなど | 3.1GB（段階0の時点の実測） | 開いているアプリで変わる |
 
 足りないときの順番：① `num_ctx` をさらに絞る ② faster-whisper を `large-v3-turbo` や `int8_float16` にする ③ AivisSpeech を CPU モードにする。どれにしたかは `docs/measurements.md` に残す。
 

@@ -34,18 +34,22 @@ Shin さんの3つの疑問（リアルタイムの速さ、faster-whisper と�
 **ねらい：** 3つのエンジンそれぞれの素の速さ。パイプラインの外で測る。
 
 ```powershell
-uv run livedub-engine bench asr  --file samples\lecture01.wav --chunks 3,5,8   # 区切りの長さ別
-uv run livedub-engine bench llm  --sentences tools\bench_sentences_en.txt     # 50 文
-uv run livedub-engine bench tts  --sentences tools\bench_sentences_ja.txt --speeds 1.0,1.25,1.5
+cd engine
+uv run livedub-engine bench asr --file ..\samples\lecture01.wav --chunks 3,5,8   # 区切りの長さ別
+uv run livedub-engine bench asr --file ..\samples\lecture01.wav --compute-type int8_float16
+uv run livedub-engine bench asr --file ..\samples\lecture01.wav --model large-v3-turbo
+uv run livedub-engine bench llm --sentences ..\tools\bench_sentences_en.txt --think low   # 50 文
+uv run livedub-engine bench tts --sentences ..\tools\bench_sentences_ja.txt --speeds 1.0,1.25,1.5 --label cpu
+uv run livedub-engine bench all --file ..\samples\lecture01.wav --label cpu       # 3つ同時
 ```
 
 | エンジン | 測るもの |
 |---|---|
 | faster-whisper | 区切り 3 / 5 / 8 秒の文字起こし時間（中央値・最大）、VRAM。large-v3、large-v3-turbo、float16 と int8_float16 |
-| muse-glimmer-1.5 | 最初のトークンまでの時間、1文の訳が終わるまでの時間、トークン／秒。think を low / false で |
+| muse-glimmer-1.5 | 最初のトークンまでの時間、1文の訳が終わるまでの時間、トークン／秒、途中で切れた数と訳が空の数 |
 | AivisSpeech | 20〜40 字の1文の合成時間、できた音の長さ、合成時間 ÷ 音の長さ（1 未満なら話すより速く作れている）。CPU モードと GPU モード、速さ 1.0 / 1.25 / 1.5 |
 
-同時に載せた状態（3つとも起動）でも測り、単体との差を見る（GPU の取り合い）。
+同時に載せた状態（3つとも起動）でも測り、単体との差を見る（GPU の取り合い）。`bench all` が、単体と同時の両方の時間と VRAM の最大を出す。GPU を使う計測は、同時に2つ走らせない。
 
 ## M3 ダッキングが文字起こしに与える影響
 

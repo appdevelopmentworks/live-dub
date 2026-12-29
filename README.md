@@ -37,7 +37,7 @@ CLAUDE.md と docs/ を全部読んで、段階0（土台と各エンジンの�
 ## 動かす前に用意するもの（Windows）
 
 - Windows 11（アプリ単位の録音は Windows 10 Build 20348 以降が必要）
-- NVIDIA ドライバと CUDA 12 系・cuDNN 9（faster-whisper を GPU で動かすため。RTX 5090 で動くかは段階0で確かめる）
+- NVIDIA ドライバ（CUDA 12 に対応する版。cuBLAS は `uv sync` で入る。CUDA Toolkit と cuDNN は不要。RTX 5090 で動くことを段階0で確認済み）
 - Ollama と `muse-glimmer-1.5:latest`
 - AivisSpeech（エンジンが `http://127.0.0.1:10101` で動いていること）
 - uv、Node.js、Rust（Tauri 2 の前提ツール一式）
