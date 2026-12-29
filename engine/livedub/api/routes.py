@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
@@ -21,6 +22,7 @@ from .. import __version__
 from ..check import run_checks, to_json
 from ..config import Config
 from ..sources.live import decode
+from .control import Cue
 from .hub import Hub
 from .sessions import Busy, SessionManager
 
@@ -98,6 +100,11 @@ def create_app(config: Config, manager: SessionManager | None = None, hub: Hub |
     def skip() -> dict[str, Any]:
         return act(manager.skip)
 
+    @app.get("/api/duck")
+    def duck() -> dict[str, Any]:
+        """元の音を下げる設定の初期値（画面のつまみに使う）。"""
+        return {k: config["duck"][k] for k in ("enabled", "level")}
+
     @app.websocket("/ws/events")
     async def events(ws: WebSocket) -> None:
         origin = ws.headers.get("origin")
@@ -119,6 +126,36 @@ def create_app(config: Config, manager: SessionManager | None = None, hub: Hub |
             async with anyio.create_task_group() as tasks:
                 tasks.start_soon(send, tasks.cancel_scope)
                 async for _ in ws.iter_text():  # 画面からは何も送らない。切れたら抜ける
+                    pass
+                tasks.cancel_scope.cancel()
+        finally:
+            hub.unsubscribe(q)
+
+    @app.websocket("/ws/control")
+    async def control(ws: WebSocket) -> None:
+        """読み上げの開始・終了を Rust に知らせる。切れたら、Rust は元の音量に戻す（docs/architecture.md §4.2）。"""
+        q = hub.subscribe()  # 状態を見る前に聞き始める（間に起きた終了を取りこぼさない）
+        try:
+            if ws.headers.get("origin") is not None or manager.live is None:
+                await ws.close(1008)
+                return
+            await ws.accept()
+            await ws.send_json(config["duck"] | {"engine_pid": os.getpid()})
+
+            async def send(scope: anyio.CancelScope) -> None:
+                cue = Cue()
+                try:
+                    while (event := await q.get()) != {"type": "session", "state": "stopped"}:
+                        if (message := cue.feed(event)) is not None:
+                            await ws.send_json(message)
+                    await ws.close()
+                except WebSocketDisconnect:
+                    pass
+                scope.cancel()
+
+            async with anyio.create_task_group() as tasks:
+                tasks.start_soon(send, tasks.cancel_scope)
+                async for _ in ws.iter_text():  # Rust からは何も送らない。切れたら抜ける
                     pass
                 tasks.cancel_scope.cancel()
         finally:

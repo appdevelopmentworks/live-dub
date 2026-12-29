@@ -25,6 +25,8 @@ fn list() -> Result<Vec<AudioApp>, String> {
 
 #[cfg(windows)]
 use win::list;
+#[cfg(windows)]
+pub use win::lines;
 
 #[cfg(windows)]
 mod win {
@@ -93,6 +95,13 @@ mod win {
             }
         }
         Ok(out)
+    }
+
+    /// それぞれのプロセスの、自分から親へ順に並べた PID。
+    pub fn lines(pids: &[u32]) -> Vec<(u32, Vec<u32>)> {
+        let mut sys = System::new();
+        sys.refresh_processes(ProcessesToUpdate::All, true);
+        pids.iter().map(|pid| (*pid, ancestors(&sys, *pid).into_iter().map(|(p, _)| p).collect())).collect()
     }
 
     /// 自分から親へ順に並べた (PID, 名前)。

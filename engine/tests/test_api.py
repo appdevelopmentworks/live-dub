@@ -131,3 +131,32 @@ def test_audio_is_refused_without_a_live_session_or_from_a_browser(client):
     client.post("/api/session/start", json={"source": "process_include", "name": "x", "mute": True})
     with pytest.raises(WebSocketDisconnect), client.websocket_connect("ws://127.0.0.1/ws/audio", headers=UI) as ws:
         ws.receive_json()
+
+
+def test_control_tells_rust_when_the_voice_plays(client):
+    client.post("/api/session/start", json={"source": "process_include", "name": "x", "mute": True})
+    with client.websocket_connect("ws://127.0.0.1/ws/control") as control:
+        hello = control.receive_json()
+        assert hello["engine_pid"] == os.getpid() and 0 < hello["level"] < 1 and hello["compensate"] is True
+        with client.websocket_connect("ws://127.0.0.1/ws/events", headers=UI) as ui:
+            with client.websocket_connect("ws://127.0.0.1/ws/audio") as rust:
+                rust.receive_json()
+                wait_for(ui, lambda e: e.get("state") == "running")
+                time.sleep(0.05)
+                now = time.perf_counter_ns() // 1000
+                send_sound(rust, now, 1, 0.1)
+                send_sound(rust, now + 1_000_000, 1, 0.0)
+                start = control.receive_json()
+                assert start["type"] == "tts_start"
+                client.post("/api/session/stop")
+                assert control.receive_json() == {"type": "tts_end", "utt": start["utt"]}
+        with pytest.raises(WebSocketDisconnect):  # セッションが終わると切れる
+            control.receive_json()
+
+
+def test_control_is_refused_without_a_live_session_or_from_a_browser(client):
+    with pytest.raises(WebSocketDisconnect), client.websocket_connect("ws://127.0.0.1/ws/control") as ws:
+        ws.receive_json()
+    client.post("/api/session/start", json={"source": "process_include", "name": "x", "mute": True})
+    with pytest.raises(WebSocketDisconnect), client.websocket_connect("ws://127.0.0.1/ws/control", headers=UI) as ws:
+        ws.receive_json()

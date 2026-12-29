@@ -116,7 +116,8 @@ enabled = true
 level = 0.30
 fade_ms = 150
 release_ms = 600
-compensate = "auto"                # auto | true | false（段階3の M3 で決める）
+compensate = true                  # 下げた分だけ小さく録れるので、文字起こしの前に掛け戻す
+compensate_delay_ms = 30           # 音量を変えてから、録った音に現れるまでの時間（実測 29〜30ms）
 
 [pacing]
 speedup_backlog_sec = 3.0

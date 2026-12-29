@@ -15,10 +15,13 @@ use serde::Deserialize;
 use tauri::State;
 use tungstenite::{Message, WebSocket};
 
+use crate::duck::{Duck, Track};
 use crate::sidecar::Sidecar;
 
 #[cfg(windows)]
-use win_process::{now_us, record};
+pub use win_process::now_us;
+#[cfg(windows)]
+use win_process::record;
 
 const CLOCK_TRIES: usize = 3;
 
@@ -38,7 +41,7 @@ pub enum End {
 }
 
 #[cfg(not(windows))]
-fn now_us() -> u64 {
+pub fn now_us() -> u64 {
     0
 }
 
@@ -66,12 +69,12 @@ impl Framer {
         Self { resampler: Resampler::new(), samples: Vec::new(), size }
     }
 
-    fn push(&mut self, audio: &Audio, mut send: impl FnMut(u64, &[f32])) {
+    fn push(&mut self, audio: &Audio, mut send: impl FnMut(u64, &mut [f32])) {
         // 前の残りがあるので、先頭のサンプルはその分だけ前に録ったもの
         let mut time = audio.time_us.saturating_sub(self.samples.len() as u64 * 1_000_000 / 16_000);
         self.resampler.push(audio.stereo, &mut self.samples);
         let whole = self.samples.len() / self.size * self.size;
-        for frame in self.samples[..whole].chunks_exact(self.size) {
+        for frame in self.samples[..whole].chunks_exact_mut(self.size) {
             send(time, frame);
             time += self.size as u64 * 1_000_000 / 16_000;
         }
@@ -79,7 +82,7 @@ impl Framer {
     }
 }
 
-/// 録った時刻（engine の時計、マイクロ秒、u64）＋元の音を下げている倍率（f32）＋音（f32）。すべてリトルエンディアン。
+/// 録った時刻（engine の時計、マイクロ秒、u64）＋元の音を下げていた倍率（f32。音はもう戻してある）＋音（f32）。すべてリトルエンディアン。
 fn encode(time_us: u64, gain: f32, samples: &[f32]) -> Vec<u8> {
     let mut out = Vec::with_capacity(12 + samples.len() * 4);
     out.extend(time_us.to_le_bytes());
@@ -101,22 +104,22 @@ struct EngineClock {
     clock_us: u64,
 }
 
-type Socket = WebSocket<TcpStream>;
+pub type Socket = WebSocket<TcpStream>;
 
-fn read_json<T: serde::de::DeserializeOwned>(ws: &mut Socket) -> Result<T, String> {
+pub fn read_json<T: serde::de::DeserializeOwned>(ws: &mut Socket) -> Result<T, String> {
     let text = ws.read().and_then(Message::into_text).map_err(|e| format!("engine から返事がありません: {e}"))?;
     serde_json::from_str(&text).map_err(|e| format!("engine の返事を読めません: {e}"))
 }
 
-fn connect(port: u16) -> Result<(Socket, Hello), String> {
-    let fail = |e: &dyn std::fmt::Display| format!("engine に音を送れません: {e}");
+/// engine の WebSocket につなぐ。最初の返事は 5 秒まで待つ。
+pub fn connect(port: u16, path: &str) -> Result<Socket, String> {
+    let fail = |e: &dyn std::fmt::Display| format!("engine につながりません: {e}");
     let tcp = TcpStream::connect(("127.0.0.1", port)).map_err(|e| fail(&e))?;
     tcp.set_nodelay(true).map_err(|e| fail(&e))?;
     let limit = Some(Duration::from_secs(5));
     tcp.set_read_timeout(limit).and_then(|()| tcp.set_write_timeout(limit)).map_err(|e| fail(&e))?;
-    let (mut ws, _) = tungstenite::client(format!("ws://127.0.0.1:{port}/ws/audio"), tcp).map_err(|e| fail(&e))?;
-    let hello = read_json(&mut ws)?;
-    Ok((ws, hello))
+    let (ws, _) = tungstenite::client(format!("ws://127.0.0.1:{port}/ws/{path}"), tcp).map_err(|e| fail(&e))?;
+    Ok(ws)
 }
 
 /// engine の時計 − こちらの時計（マイクロ秒）。往復がいちばん短かった回を使う。
@@ -139,8 +142,9 @@ fn clock_offset(ws: &mut Socket) -> Result<i64, String> {
 /// app が None なら「LiveDub 以外の全部」を録る。除くのは、読み上げの音を出している engine のプロセスそのもの。
 /// LiveDub 本体を指定しても、間に入る uv の中継役の所で親子のつながりが切れ、engine の音が入ってしまう
 /// （docs/engines.md C6）。
-fn run(app: Option<u32>, port: u16, ready: &mpsc::Sender<Result<(), String>>) -> Result<(), String> {
-    let (mut ws, hello) = connect(port)?;
+fn run(app: Option<u32>, port: u16, track: &Track, ready: &mpsc::Sender<Result<(), String>>) -> Result<(), String> {
+    let mut ws = connect(port, "audio")?;
+    let hello: Hello = read_json(&mut ws)?;
     let target = app.map_or(Target::Exclude(hello.engine_pid), Target::Include);
     let offset = clock_offset(&mut ws)?;
     let mut framer = Framer::new(16 * hello.frame_ms);
@@ -151,7 +155,8 @@ fn run(app: Option<u32>, port: u16, ready: &mpsc::Sender<Result<(), String>>) ->
         let mut open = true;
         framer.push(&audio, |time, samples| {
             // engine が停止すると接続が切れ、送れなくなる。それが終わりの合図
-            open = open && ws.send(Message::binary(encode(time.saturating_add_signed(offset), 1.0, samples))).is_ok();
+            let gain = track.undo(time, samples);
+            open = open && ws.send(Message::binary(encode(time.saturating_add_signed(offset), gain, samples))).is_ok();
         });
         open
     });
@@ -167,16 +172,22 @@ fn run(app: Option<u32>, port: u16, ready: &mpsc::Sender<Result<(), String>>) ->
 
 /// 取り込みを始める。engine のセッションを始めてから呼ぶ。止めるときは、engine のセッションを止める。
 #[tauri::command(async)]
-pub fn capture_start(sidecar: State<'_, Sidecar>, mode: &str, pid: Option<u32>) -> Result<(), String> {
+pub fn capture_start(
+    sidecar: State<'_, Sidecar>, duck: State<'_, Duck>, mode: &str, pid: Option<u32>,
+) -> Result<(), String> {
     let port = sidecar.port().ok_or("engine が動いていません")?;
     let app = match (mode, pid) {
         ("process_include", Some(pid)) => Some(pid),
         ("process_exclude", _) => None,
         _ => return Err("取り込み元が選ばれていません".into()),
     };
+    if let Err(e) = duck.follow(port, app) {
+        eprintln!("元の音を下げられません: {e}"); // 吹き替えはできるので、続ける
+    }
+    let track = duck.track.clone();
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
-        if let Err(e) = run(app, port, &tx) {
+        if let Err(e) = run(app, port, &track, &tx) {
             eprintln!("取り込みが止まりました: {e}");
             let _ = tx.send(Err(e));
         }

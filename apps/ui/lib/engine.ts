@@ -16,6 +16,9 @@ export type CheckItem = {
   fix: string;
 };
 
+/** 読み上げている間の、元の音の大きさ（level は 1 で下げない、0 で消す） */
+export type Duck = { enabled: boolean; level: number };
+
 export type CheckResult = { ok: boolean; items: CheckItem[] };
 
 /** engine の状態を受け取り続ける。戻り値を呼ぶとやめる。 */
@@ -53,9 +56,17 @@ export type EngineEvent =
   | { type: "source"; id: number; text: string; start_ms: number; filler: boolean }
   | { type: "translation"; id: number; text: string; mode: "full" | "summary" | "untranslated"; message?: string }
   | { type: "speaking"; event: "start" | "end" | "skipped" | "unspoken"; id: number; speed: number | null }
+  | { type: "paused"; paused: boolean }
   | { type: "lag"; median_sec: number; backlog_sec: number; sections: Record<string, number> }
   | { type: "status"; engine: "llm" | "tts" | "capture"; ok: boolean; message: string }
   | { type: "error"; message: string };
+
+/** 元の音を下げる設定の初期値（config の [duck]） */
+export async function fetchDuck(port: number): Promise<Duck> {
+  const res = await fetch(`http://127.0.0.1:${port}/api/duck`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return (await res.json()) as Duck;
+}
 
 /** 切れたら1秒ごとにつなぎ直す。戻り値を呼ぶとやめる。 */
 export function watchEvents(port: number, onEvent: (e: EngineEvent) => void): () => void {

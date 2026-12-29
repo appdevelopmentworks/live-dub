@@ -3,11 +3,13 @@
 import Link from "next/link";
 import { type FormEvent, useEffect, useReducer, useRef, useState } from "react";
 import { type AudioApp, type Choice, appLabel, audioApps, startCapture } from "../lib/capture";
-import { type EngineState, post, watchEngine, watchEvents } from "../lib/engine";
+import { invoke } from "@tauri-apps/api/core";
+import { type Duck, type EngineState, fetchDuck, post, watchEngine, watchEvents } from "../lib/engine";
 import { EMPTY, reduce } from "../lib/subtitles";
 
 const FILE_KEY = "livedub.file";
 const CHOICE_KEY = "livedub.source";
+const DUCK_KEY = "livedub.duck";
 const APPS_INTERVAL_MS = 3000;
 
 function clock(ms: number): string {
@@ -23,6 +25,7 @@ export default function MainPage() {
   const [apps, setApps] = useState<AudioApp[]>([]);
   const [paused, setPaused] = useState(false);
   const [failure, setFailure] = useState("");
+  const [duck, setDuck] = useState<Duck | null>(null);
   const [follow, setFollow] = useState(true);
   const list = useRef<HTMLDivElement>(null);
   const port = engine.status === "ready" ? engine.port : null;
@@ -47,6 +50,15 @@ export default function MainPage() {
   }, [port, idle]);
   useEffect(() => watchEngine(setEngine), []);
   useEffect(() => (port === null ? undefined : watchEvents(port, dispatch)), [port]);
+  useEffect(() => {
+    if (port === null) return;
+    const saved = localStorage.getItem(DUCK_KEY);
+    if (saved) setDuck(JSON.parse(saved) as Duck);
+    else fetchDuck(port).then(setDuck, (e: unknown) => setFailure(String(e)));
+  }, [port]);
+  useEffect(() => {
+    if (duck) invoke("duck_set", duck).catch((e: unknown) => setFailure(String(e)));
+  }, [duck]);
   useEffect(() => {
     if (view.session !== "running") setPaused(false);
   }, [view.session]);
@@ -75,6 +87,10 @@ export default function MainPage() {
     localStorage.setItem(FILE_KEY, file);
     setFollow(true);
     void (choice === "file" ? send("session/start", { source: "file", file }) : run((p) => startCapture(p, app)));
+  };
+  const changeDuck = (next: Duck) => {
+    localStorage.setItem(DUCK_KEY, JSON.stringify(next));
+    setDuck(next);
   };
   const togglePause = async () => {
     if (await send(paused ? "speak/resume" : "speak/pause")) setPaused(!paused);
@@ -120,6 +136,21 @@ export default function MainPage() {
           {paused ? "読み上げを再開" : "読み上げを一時停止"}
         </button>
       </form>
+      {duck && choice !== "file" && (
+        <div className="duck">
+          <label className="check">
+            <input type="checkbox" checked={duck.enabled} onChange={(e) => changeDuck({ ...duck, enabled: e.target.checked })} />
+            <span>読み上げの間、元の音を下げる</span>
+          </label>
+          <label className="level">
+            <span>元の音</span>
+            <input type="range" min={0} max={100} step={5} value={Math.round(duck.level * 100)} disabled={!duck.enabled}
+              onChange={(e) => changeDuck({ ...duck, level: Number(e.target.value) / 100 })} />
+            <output>{Math.round(duck.level * 100)}%</output>
+          </label>
+          {duck.enabled && duck.level === 0 && <p className="note">消している間は、文字起こしが止まります</p>}
+        </div>
+      )}
       <dl className="numbers">
         <div><dt>状態</dt><dd>{port === null ? "起動中" : { stopped: "停止中", preparing: "準備中", running: "実行中" }[view.session]}</dd></div>
         <div><dt>遅れ</dt><dd className={lagLevel}>{view.lagSec === null ? "–" : `${view.lagSec.toFixed(1)} 秒`}</dd></div>

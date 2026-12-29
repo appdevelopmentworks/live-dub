@@ -49,6 +49,8 @@ export function reduce(view: View, e: EngineEvent): View {
       if (e.event === "start") return { ...patch(view, e.id, { speaking: true }), speed: e.speed };
       if (e.event === "end") return patch(view, e.id, { speaking: false });
       return patch(view, e.id, { speaking: false, mark: e.event === "skipped" ? "省略" : "読み上げなし" });
+    case "paused":
+      return view;
     case "lag":
       return { ...view, lagSec: e.median_sec, backlogSec: e.backlog_sec };
     case "status":

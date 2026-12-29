@@ -119,9 +119,11 @@ class SessionManager:
 
     def pause(self) -> None:
         self._running().pause()
+        self._emit({"type": "paused", "paused": True})
 
     def resume(self) -> None:
         self._running().resume()
+        self._emit({"type": "paused", "paused": False})
 
     def skip(self) -> None:
         self._running().skip()

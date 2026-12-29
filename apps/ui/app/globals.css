@@ -59,6 +59,13 @@ input, select {
 }
 input:focus-visible, select:focus-visible, .history:focus-visible { outline: 2px solid var(--ok); outline-offset: 1px; }
 button.primary { background: var(--ok); border-color: var(--ok); color: light-dark(#ffffff, #10231a); font-weight: 700; }
+.duck { display: flex; flex-wrap: wrap; align-items: center; gap: 0 24px; }
+.duck label { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }
+.duck input { accent-color: var(--ok); }
+.duck input[type="checkbox"] { width: 20px; min-height: 20px; margin: 0; }
+.duck input[type="range"] { width: 200px; padding: 0; border: 0; background: none; }
+.duck output { min-width: 48px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.duck .note { margin: 0; font-size: 13px; color: var(--warn); }
 .numbers { display: flex; flex-wrap: wrap; gap: 8px 32px; margin: 0; }
 .numbers div { display: flex; align-items: baseline; gap: 8px; }
 .numbers dt { font-size: 13px; color: var(--muted); }

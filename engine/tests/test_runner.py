@@ -207,3 +207,13 @@ def test_words_without_times_use_the_segment_times(world):
     world.asr.transcribe = lambda *a, **k: replace(plain(*a, **k), words=())
     rows = world.run(speech((2, 1)))
     assert [r["src_text"] for r in rows] == world.asr.texts[:1] and 1900 < rows[0]["src_end_ms"] < 2100
+
+
+def test_player_failing_in_the_middle_still_reports_the_end(world):
+    """終わりを知らせないと、下げた元の音が戻らない。"""
+    def play(sound, on_start):
+        on_start(world.clock.now_ms())
+        raise EngineError("音の出力先が使えなくなりました")
+    world.player.play = play
+    world.run(speech((2, 1)))
+    assert [e["event"] for e in world.of("speaking")] == ["start", "end"]

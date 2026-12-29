@@ -206,6 +206,8 @@ class Speaker:
                 if u.play_start_ms is None:
                     u.mode = "unspoken"
                     self._notify("unspoken", u)
+                else:
+                    self._notify("end", u)  # 途中まで読んだ。下げた元の音を戻せるように、終わりは必ず知らせる
                 continue
             if played is None:
                 self._skip(u)
