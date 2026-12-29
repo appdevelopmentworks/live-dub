@@ -80,6 +80,8 @@ live-dub/
 │  │  ├─ config.py               # 設定の読み込み。127.0.0.1 以外の接続先を拒否
 │  │  ├─ check.py                # 疎通確認（CLI と /api/check で共用）
 │  │  ├─ bench.py                # エンジン単体の速さ（measurement.md M2）
+│  │  ├─ report.py               # セッションの遅れと内訳（M1）を文字で出す
+│  │  ├─ clock.py                # セッションの時計（テストでは速く回せる）
 │  │  ├─ gpu.py                  # GPU の情報、VRAM の使用量
 │  │  ├─ cuda_libs.py            # cuBLAS の DLL を先に読み込む
 │  │  ├─ api/                    # REST と WebSocket
@@ -87,7 +89,9 @@ live-dub/
 │  │  ├─ pipeline/
 │  │  │  ├─ vad.py               # silero-vad
 │  │  │  ├─ segmenter.py         # 区切り（無音・最長・強制分割）
-│  │  │  ├─ partial.py           # 話している途中の字幕
+│  │  │  ├─ runner.py            # 1セッション分のつなぎ（段ごとにスレッド1本）
+│  │  │  ├─ hallucination.py     # 勝手な文の判定
+│  │  │  ├─ partial.py           # 話している途中の字幕、文字起こしの順番待ち
 │  │  │  ├─ sentence.py          # 文に組み直す（保留と結合）
 │  │  │  ├─ translate.py         # プロンプト、文脈、用語集、要約訳
 │  │  │  ├─ speak.py             # 読み上げの順番待ち、先読み合成
@@ -148,6 +152,10 @@ WebSocket `/ws/events`。JSON。
 | `status` | 各エンジンの状態、GPU メモリ |
 | `error` | エラーの説明（画面に出す文） |
 
+このほかに `session`（`preparing` / `running` / `stopped`）を送る。`speaking` は開始・終了のほかに、飛ばした（`skipped`）・読めなかった（`unspoken`）も知らせる。
+
+画面以外のサイトからの接続は、REST も WebSocket も `Origin` を見て拒否する。
+
 ### 4.4 REST（ui → engine）
 
 | メソッド | パス | 用途 |
@@ -181,7 +189,9 @@ CREATE TABLE sessions (
 
 CREATE TABLE segments (        -- 文字起こしにかけた音のかたまり
   id INTEGER PRIMARY KEY, session_id INTEGER,
-  audio_start_ms INTEGER, audio_end_ms INTEGER,   -- 音の時刻（セッション開始からの ms）
+  audio_start_ms INTEGER, audio_end_ms INTEGER,   -- 音の時刻（余白を含む。セッション開始からの ms）
+  speech_end_ms INTEGER,       -- 最後に声が聞こえた時刻
+  cut_ms INTEGER,              -- 区切ると決めた時刻
   cut_reason TEXT,             -- silence | max_len | flush
   asr_start_ms INTEGER, asr_end_ms INTEGER,
   text TEXT, avg_logprob REAL, no_speech_prob REAL,
@@ -191,12 +201,13 @@ CREATE TABLE segments (        -- 文字起こしにかけた音のかたまり
 CREATE TABLE utterances (      -- 訳と読み上げの単位（文）
   id INTEGER PRIMARY KEY, session_id INTEGER,
   segment_ids TEXT,            -- どの区切りから作ったか（JSON 配列）
-  src_text TEXT, src_end_ms INTEGER,               -- 英語の文が話し終わった時刻
+  src_text TEXT, src_start_ms INTEGER,
+  src_end_ms INTEGER,          -- 英語の文で最後に声が聞こえた時刻
   ready_ms INTEGER,            -- 文として確定した時刻
   llm_start_ms INTEGER, llm_first_token_ms INTEGER, llm_end_ms INTEGER,
-  ja_text TEXT, mode TEXT,     -- full | summary | skipped
+  ja_text TEXT, mode TEXT,     -- full | summary | skipped | filler（相づち） | untranslated | unspoken
   tts_start_ms INTEGER, tts_end_ms INTEGER,
-  audio_sec REAL, speed REAL,
+  audio_sec REAL, speed REAL, level INTEGER,       -- level は遅れの制御の段階（0〜3）
   play_start_ms INTEGER, play_end_ms INTEGER,
   backlog_sec_at_enqueue REAL
 );
@@ -207,6 +218,8 @@ CREATE TABLE ratings (         -- 訳の評価（measurement.md）
   utterance_id INTEGER PRIMARY KEY, score INTEGER, comment TEXT
 );
 ```
+
+段階1で作ったのは `sessions`・`segments`・`utterances` の3つ。`settings`・`glossary`・`ratings` は、それを使う画面を作る段階4で足す（それまで設定と用語集は toml だけに置き、使った設定はセッションごとに `settings_json` に写す）。
 
 時刻はすべて engine の単調時計をセッション開始からの ms に直した値。壁時計（ISO 時刻）は sessions にだけ持つ。
 

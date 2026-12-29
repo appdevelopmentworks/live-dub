@@ -17,6 +17,7 @@ dependencies = [
   # 12.9.3.13 には Windows 用の wheel がないので 12.9.2.10 に固定
   "nvidia-cublas-cu12==12.9.2.10; sys_platform == 'win32'",
   "sounddevice>=0.5.6",
+  "websockets>=17.4",
 ]
 
 [project.scripts]
@@ -39,6 +40,7 @@ packages = ["livedub"]
 testpaths = ["tests"]
 # 通しのテストは待ち時間がほとんどなので、並べて走らせる
 addopts = "-n 6"
+filterwarnings = ["ignore:Setting the shape on a NumPy array:DeprecationWarning:sounddevice"]
 
 [tool.uv]
 environments = ["sys_platform == 'win32'", "sys_platform == 'darwin'"]

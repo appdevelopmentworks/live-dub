@@ -20,12 +20,21 @@ Shin さんの3つの疑問（リアルタイムの速さ、faster-whisper と�
 **ねらい：** 「話し終わりから何秒で日本語が流れるか」と「どこで時間を食っているか」。
 
 1. 設定は初期値のまま。取り込み元を動画プレーヤーにし、音声1を最後まで流す。
-2. 測定画面でそのセッションを開き、次を記録する。
+2. 測定画面でそのセッションを開き、次を記録する（測定画面は段階4で作る。それまでは `uv run livedub-engine report` で同じ数字を出す）。
    - 遅れ（play_start − src_end）の中央値、9割の値、最大
    - 区間ごとの平均（区切り待ち、文字起こし、保留、翻訳、合成、再生の待ち）
    - 最初の 5 分と最後の 5 分の遅れの中央値の差（積もっていないか）
    - 段階（ふつう・速める・縮める・飛ばす）にいた割合
 3. 音声2（早口）でも同じことをする。
+
+取り込み（段階2）ができるまでは、ファイルを直接流して測る。`--mute` は音を出さず、再生にかかる時間だけ進める。
+
+```powershell
+cd engine
+uv run livedub-engine --source file --file ..\samples\lecture01.wav.m4a --mute --note "M1"
+uv run livedub-engine --set asr.partial_enabled=false --source file --file ..\samples\lecture01.wav.m4a --mute --note "途中の字幕オフ"
+uv run livedub-engine report --session 2
+```
 
 **合格の目安：** 音声1で中央値 3 秒以内、9割が 4 秒以内、最後の 5 分の増えが 2 秒以内。
 

@@ -20,7 +20,7 @@ def test_used_terms():
 def test_messages_have_only_needed_blocks(config):
     system, user = build_messages("Hello.", 12, config["llm"], glossary=GLOSSARY)
     assert "です・ます調" in system["content"] and "要点だけ" not in system["content"]
-    assert user["content"] == "［目安の字数］12字以内\n\n［訳す文］\nHello."
+    assert user["content"] == "［訳す文］\nHello."
 
 
 def test_messages_with_context_and_summary(config):
@@ -38,3 +38,10 @@ def test_messages_with_context_and_summary(config):
     ("「A」と「B」", "「A」と「B」"), ("これは「A」です。", "これは「A」です。")])
 def test_clean_output(raw, clean):
     assert clean_output(raw) == clean
+
+
+def test_budget_is_told_only_when_asked(config):
+    config["llm"]["budget_in_prompt"] = True
+    system, user = build_messages("Hello.", 12, config["llm"])
+    assert user["content"] == "［長さの目安］12字くらい\n\n［訳す文］\nHello."
+    assert "目安に近ければ" in system["content"]

@@ -82,7 +82,8 @@ keep_alive = -1
 context_pairs = 3
 style = "desu_masu"                # desu_masu | da_dearu
 first_token_timeout_sec = 5
-ja_chars_per_sec = 6.0             # 目安の字数の計算に使う。M6 で直す
+budget_in_prompt = false           # 目安の字数を翻訳に伝えるか。伝えるとモデルが字数を数えて遅くなる（pipeline.md §11）
+ja_chars_per_sec = 6.0             # 読み上げの長さの見積もりと、目安の字数の計算に使う。M6 で直す
 min_budget_chars = 12
 summary_budget_ratio = 0.6
 

@@ -1,4 +1,4 @@
-"""設定の読み込み（段階0では toml だけ。SQLite の settings 表は段階1で足す）。"""
+"""設定の読み込み（toml だけ。SQLite の settings 表は設定画面を作る段階4で足す）。"""
 
 from __future__ import annotations
 

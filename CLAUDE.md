@@ -51,8 +51,9 @@ uv sync
 uv run pytest
 uv run livedub-engine check      # GPU、faster-whisper、Ollama、AivisSpeech の確認
 uv run livedub-engine --port 0   # サーバーだけを起動
-# WAV を流して全体を動かす（段階1で作る）
-# uv run livedub-engine --port 0 --source file --file ..\samples\lecture01.wav
+# ファイルを実時間で流して全体を動かす（--mute は音なし、--max-sec 60 は初めの60秒だけ）
+uv run livedub-engine --source file --file ..\samples\lecture01.wav
+uv run livedub-engine report     # 直近のセッションの遅れと内訳（M1）
 
 # エンジン単体の速さ（docs/measurement.md M2。結果は data/bench/ に残る）
 uv run livedub-engine bench asr --file ..\samples\lecture01.wav --chunks 3,5,8

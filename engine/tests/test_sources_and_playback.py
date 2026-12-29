@@ -1,3 +1,4 @@
+import sys
 import threading
 import time
 
@@ -7,7 +8,7 @@ import pytest
 from livedub.clock import Clock
 from livedub.engines.base import EngineError, TtsResult
 from livedub.engines.fake import silent_wav
-from livedub.playback import MutePlayer, decode_wav
+from livedub.playback import MutePlayer, SoundPlayer, decode_wav
 from livedub.sources.file import FileSource, read_audio
 
 
@@ -39,7 +40,7 @@ def test_reads_wav_and_rejects_other_files(tmp_path):
 
 
 def test_mute_player_takes_the_length_of_the_sound():
-    clock = Clock(20)
+    clock = Clock(5)  # 速く回すほど、OS の待ち時間のぶれが大きく見える
     starts = []
     p = MutePlayer(clock).play(TtsResult(b"", 2.0), starts.append)
     assert starts == [p.start_ms] and p.end_ms - p.start_ms == pytest.approx(2000, abs=300)
@@ -60,3 +61,24 @@ def test_mute_player_pause_and_skip():
 def test_decode_wav():
     data, rate = decode_wav(silent_wav(0.5, 24000))
     assert data.shape == (12000, 1) and rate == 24000
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows の音の出力を使う")
+def test_sound_player_works_from_another_thread():
+    """パイプラインは再生専用のスレッドで鳴らす。無音なので何も聞こえない。"""
+    clock, played, starts = Clock(), [], []
+    try:
+        player = SoundPlayer(clock)
+    except EngineError as e:
+        pytest.skip(str(e))
+    sound = TtsResult(silent_wav(0.4, 44100), 0.4)
+
+    def work():
+        played.extend(player.play(sound, starts.append) for _ in range(2))
+    t = threading.Thread(target=work)
+    t.start()
+    t.join(10)
+    player.close()
+    assert len(played) == 2 and starts == [p.start_ms for p in played]
+    for p in played:
+        assert p.end_ms - p.start_ms == pytest.approx(400, abs=60)

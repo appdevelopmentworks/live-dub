@@ -106,6 +106,18 @@ def decode_wav(wav: bytes) -> tuple[np.ndarray, int]:
         return data.reshape(-1, w.getnchannels()), w.getframerate()
 
 
+_com = threading.local()
+
+
+def _use_com() -> None:
+    """WASAPI は、使うスレッドごとに COM の初期化が要る。ないと「Unanticipated host error」で開けない。"""
+    if sys.platform == "win32" and not getattr(_com, "ready", False):
+        import ctypes
+
+        ctypes.windll.ole32.CoInitializeEx(None, 0)  # 0 = COINIT_MULTITHREADED。初期化済みなら何も起きない
+        _com.ready = True
+
+
 class SoundPlayer:
     """sounddevice で鳴らす。出力は開いたままにし、文の頭が遅れたり切れたりしないようにする。"""
 
@@ -146,6 +158,7 @@ class SoundPlayer:
     def _open(self, rate: int, channels: int) -> None:
         if self._format == (rate, channels) and self._stream.active:
             return
+        _use_com()
         if self._stream:
             self._stream.close()
         try:
@@ -227,4 +240,5 @@ class SoundPlayer:
             self._closed = True
         self.skip()
         if self._stream:
+            _use_com()
             self._stream.close()

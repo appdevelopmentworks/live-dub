@@ -50,3 +50,22 @@ def test_bench_arguments():
     assert a.chunks == [3, 5] and a.kind == "asr"
     with pytest.raises(SystemExit):
         main_module.build_parser().parse_args(["bench", "asr", "--file", "x.wav", "--chunks", "0"])
+
+
+def test_server_accepts_websocket():
+    """TestClient は WebSocket を自前で処理するので、本物のサーバーでもつながることを確かめる。"""
+    import os
+    import subprocess
+    import sys
+
+    from websockets.sync.client import connect
+
+    p = subprocess.Popen([sys.executable, "-m", "livedub.main", "--port", "0"], stdout=subprocess.PIPE,
+                         stderr=subprocess.DEVNULL, text=True, env={**os.environ, "PYTHONUTF8": "1"})
+    try:
+        port = int(p.stdout.readline().removeprefix("PORT="))
+        with connect(f"ws://127.0.0.1:{port}/ws/events", origin="http://localhost:3410", open_timeout=10) as ws:
+            assert '"stopped"' in ws.recv(timeout=5)
+    finally:
+        p.kill()
+        p.wait()

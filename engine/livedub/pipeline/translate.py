@@ -13,7 +13,11 @@ SYSTEM = """\
 - 意味は落とさず、固有名詞と数字は正確に残します。
 - 用語集にある語は、必ず用語集の訳を使います。
 - 訳だけを1行で出力します。説明、引用符、「訳：」などの前置きは付けません。
-- 目安の字数を超えそうなら、意味を残して言い方を短くします。"""
+{length}"""
+
+# 「N字以内」と頼むと、モデルが1文字ずつ数えて考え込み、訳が空になることがある（docs/measurements.md）
+LENGTH = "- 訳は、できるだけ短い言い方にします。字数は数えません。"
+LENGTH_WITH_BUDGET = "- 長さは目安に近ければ十分です。字数は数えず、最初に浮かんだ短い言い方で答えます。"
 
 SUMMARY = "\n- 今は遅れが出ているので、要点だけを短く訳してください（細部は省いてかまいません）。"
 
@@ -41,8 +45,11 @@ def build_messages(text: str, budget: int, llm: dict[str, Any], *,
     terms = used_terms(text, glossary)
     if terms:
         blocks.append("［用語集（この文に出てくる語だけ）］\n" + "\n".join(f"{g['en']} → {g['ja']}" for g in terms))
-    blocks += [f"［目安の字数］{budget}字以内", f"［訳す文］\n{text}"]
-    return [{"role": "system", "content": SYSTEM.format(style=STYLES[llm["style"]]) + (SUMMARY if summary else "")},
+    if llm["budget_in_prompt"]:
+        blocks.append(f"［長さの目安］{budget}字くらい")
+    blocks.append(f"［訳す文］\n{text}")
+    system = SYSTEM.format(style=STYLES[llm["style"]], length=LENGTH_WITH_BUDGET if llm["budget_in_prompt"] else LENGTH)
+    return [{"role": "system", "content": system + (SUMMARY if summary else "")},
             {"role": "user", "content": "\n\n".join(blocks)}]
 
 

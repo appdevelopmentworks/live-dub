@@ -8,7 +8,8 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Request, WebSocket
+import anyio
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
@@ -100,21 +101,20 @@ def create_app(config: Config, manager: SessionManager | None = None, hub: Hub |
         q = hub.subscribe()
         await ws.send_json({"type": "session", "state": manager.state})
 
-        async def send() -> None:
-            while True:
-                await ws.send_json(await q.get())
+        async def send(scope: anyio.CancelScope) -> None:
+            try:
+                while True:
+                    await ws.send_json(await q.get())
+            except WebSocketDisconnect:
+                scope.cancel()
 
-        async def wait_close() -> None:
-            async for _ in ws.iter_text():  # 画面からは何も送らない。切れたら抜ける
-                pass
-
-        tasks = [asyncio.create_task(send()), asyncio.create_task(wait_close())]
         try:
-            await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            async with anyio.create_task_group() as tasks:
+                tasks.start_soon(send, tasks.cancel_scope)
+                async for _ in ws.iter_text():  # 画面からは何も送らない。切れたら抜ける
+                    pass
+                tasks.cancel_scope.cancel()
         finally:
             hub.unsubscribe(q)
-            for t in tasks:
-                t.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)
 
     return app
