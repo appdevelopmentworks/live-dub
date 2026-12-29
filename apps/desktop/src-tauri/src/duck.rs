@@ -459,7 +459,8 @@ impl Duck {
     /// 元の音量に戻してから返る。
     pub fn close(&self) {
         let _ = self.sender().send(Msg::Quit);
-        if let Some(thread) = self.thread.lock().unwrap().take() {
+        let thread = self.thread.lock().unwrap().take(); // 待つ間、鍵を持ち続けない
+        if let Some(thread) = thread {
             let _ = thread.join();
         }
     }

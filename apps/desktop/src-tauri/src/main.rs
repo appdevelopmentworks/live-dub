@@ -8,8 +8,11 @@ mod sessions;
 mod sidecar;
 
 use std::path::Path;
+use std::time::Duration;
 
-use tauri::{Manager, RunEvent};
+use tauri::{AppHandle, Manager, RunEvent, WindowEvent};
+
+const EXIT_LIMIT: Duration = Duration::from_secs(5);
 
 fn main() {
     // 開発時だけの置き場所（engine の [app] data_dir と同じ）。配布する形は後の段階で足す
@@ -29,10 +32,25 @@ fn main() {
         })
         .build(tauri::generate_context!())
         .expect("LiveDub を起動できませんでした")
-        .run(|app, event| {
-            if let RunEvent::Exit = event {
-                app.state::<duck::Duck>().close(); // 元の音量に戻す
-                app.state::<sidecar::Sidecar>().stop();
+        .run(|app, event| match event {
+            RunEvent::WindowEvent { event: WindowEvent::CloseRequested { .. }, .. } => {
+                // 窓は消えたのに本体と engine が残ることが一度あった（原因は不明、再現もしない）。
+                // ふつうは 0.1 秒もかからずに終わるので、これだけ待っても残っていたら自分で終わる
+                let app = app.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(EXIT_LIMIT);
+                    eprintln!("終わるのに時間がかかりすぎているので、強制的に終わります");
+                    clean_up(&app);
+                    std::process::exit(1);
+                });
             }
+            RunEvent::Exit => clean_up(app),
+            _ => {}
         });
+}
+
+/// 元の音量に戻し、engine を止める。2回呼んでもよい。
+fn clean_up(app: &AppHandle) {
+    app.state::<duck::Duck>().close();
+    app.state::<sidecar::Sidecar>().stop();
 }

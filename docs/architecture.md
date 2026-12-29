@@ -65,6 +65,7 @@ live-dub/
 │  │     │  │  ├─ win_process.rs # プロセスループバック（include / exclude）
 │  │     │  │  └─ resample.rs    # 48kHz → 16kHz、ステレオ → モノラル
 │  │     │  ├─ sessions.rs       # 音を出しているアプリの一覧（IAudioSessionManager2）
+│  │     │  ├─ mixer.rs          # Windows の音量ミキサーを読む・変える
 │  │     │  ├─ duck.rs           # 音量を下げる・戻す・異常終了後の復元
 │  │     │  └─ hotkeys.rs
 │  │     ├─ examples/capture_probe.rs  # アプリ単位の録音の確認用
@@ -120,7 +121,7 @@ live-dub/
 ## 3. プロセスと起動の順番
 
 1. Tauri が起動し、`data/duck_state.json` に「下げたままの音量」が残っていれば元に戻す。
-2. Tauri が engine を子プロセスとして起動（開発時は `uv run livedub-engine --port 0`）。engine は使ったポートを標準出力の1行目に `PORT=xxxxx` で出す（ログは標準エラー）。`uv run` では engine の本体が LiveDub の孫になるので、Windows のジョブオブジェクトに入れ、LiveDub が終わったら（強制終了でも）全部まとめて終わるようにする。
+2. Tauri が engine を子プロセスとして起動（開発時は `uv run livedub-engine --port 0`）。engine は使ったポートを標準出力の1行目に `PORT=xxxxx` で出す（ログは標準エラー）。`uv run` では engine の本体が LiveDub の孫になるので、Windows のジョブオブジェクトに入れ、LiveDub が終わったら（強制終了でも）全部まとめて終わるようにする。窓を閉じて 5 秒たっても本体が終わらなければ、元の音量に戻し、engine を止めて自分で終わる。
 3. engine が `check` を走らせる：GPU、faster-whisper のモデルの読み込み、Ollama（`/api/tags`、`/api/show`）、AivisSpeech（`/speakers`）。結果を画面に出す。
 4. 本人が取り込み元のアプリを選んで「開始」を押すと、Rust が取り込みを始め、engine の `/ws/audio` に音を送る。
 
@@ -132,14 +133,17 @@ live-dub/
 - 始め方：画面が engine の `POST /api/session/start` を呼び、続けて Tauri のコマンド `capture_start` を呼ぶ。Rust が `/ws/audio` につなぎ、録音を始める。engine がセッションを止めると接続が切れ、Rust も録音をやめる。
 - つなぐと、まず engine が設定を送る：`{"frame_ms":20,"stall_after_sec":5,"engine_pid":1234}`。
 - 時計合わせ：Rust が `{"type":"clock"}` を3回送り、engine が単調時計（`{"clock_us":…}`）を返す。往復がいちばん短かった回で差を求め、以降は Rust 側の時刻を engine の時計に直してから送る。
-- 音：1つのメッセージ＝ 20ms 分（320 サンプル）の 16kHz・モノラル・float32。先頭に、録った時刻（engine の時計のマイクロ秒、u64）と、元の音を下げている倍率（f32。段階3までは 1.0）。すべてリトルエンディアン。録った時刻は、WASAPI が音に付けた時刻を使う。
+- 音：1つのメッセージ＝ 20ms 分（320 サンプル）の 16kHz・モノラル・float32。先頭に、録った時刻（engine の時計のマイクロ秒、u64）と、元の音を下げていた倍率（f32。音は Rust がもう元の大きさに戻してある）。すべてリトルエンディアン。録った時刻は、WASAPI が音に付けた時刻を使う。
 - 録れなくなったら `{"type":"error","message":…}`、取り込み元のアプリが終わったら `{"type":"end","message":…}` を送る。
 - engine は、録った時刻と届いた音の長さが `resync_ms`（60ms）以上ずれたら、無音を足すか余りを捨てて合わせる（長く流しても、遅れの数字がずれないように）。
 - `Origin` の付いた接続（ブラウザ）は拒否する。Rust は受信をしないので、WebSocket の生存確認（ping）は切ってある（付けたままだと 40 秒で切られる）。
 
 ### 4.2 ダッキング（engine → Rust）
 
-- engine の WebSocket `/ws/control` で、再生の開始・終了を `{"type":"tts_start","utt":123}` / `{"type":"tts_end","utt":123}` として Rust に送る。
+- 取り込みを始めるとき、Rust が `/ws/control` につなぐ。engine はまず設定（`[duck]` と `engine_pid`）を送る。セッションが終わると engine が切る。
+- engine の WebSocket `/ws/control` で、再生の開始・終了を `{"type":"tts_start","utt":123}` / `{"type":"tts_end","utt":123}` として Rust に送る。読み上げを一時停止したときも `tts_end`、再開で `tts_start` を送る。
+- 画面のつまみとオン・オフは、Tauri のコマンド `duck_set` で Rust に直接渡す（初期値は engine の `GET /api/duck`）。
+- 接続が切れたら（停止、engine の異常終了）、すぐ元に戻す。
 - Rust の `duck.rs` は、開始で `fade_ms` かけて `duck_level` まで下げ、最後の終了から `release_ms` たったら戻す。
 - 下げている間、Rust は取り込んだ音に `1 / duck_level` を掛けて戻してから送る（`docs/pipeline.md` §7）。
 

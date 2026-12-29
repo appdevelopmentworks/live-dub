@@ -18,6 +18,8 @@
 - **C1（解決、2026-12-29）：** `AudioClient::new_application_loopback_client(pid, include_tree).join()`。`include_tree` が `true` で include、`false` で exclude。1kHz の音で確かめ、include では拾え、exclude では完全に無音になった（`examples/capture_probe.rs`）。COM の初期化は `windows_core::init_mta()`（`wasapi::initialize_mta` は 0.29.0 で非推奨）。
 - **C3（解決、2026-12-29）：** Chrome と Edge は、親プロセスの指定（include）で拾える（音は AudioService という子プロセスが出している）。コピー防止（DRM）つきの動画で拾えるかは未確認（C7）。
 - **C6（解決、2026-12-29）：** 「プロセスとその子孫」は、親子の番号がつながっていても途中で切れることがある。`livedub-desktop` → `uv` → `livedub-engine.exe`（uv が作る中継役）→ `python` の並びで、音を出すのは最後の python。中継役から上を指定すると、include では無音、exclude では読み上げの音が**入ってしまった**。python 自身を指定すれば、exclude で完全に無音になる。**除くときは、音を出しているプロセスそのものを指定する。**
+- **C4（解決、2026-12-29）：** アプリの音量（`ISimpleAudioVolume`）を下げると、アプリ単位の録音も同じ割合で小さくなる。1kHz の音で音量を 1.0 → 0.3 にすると、録った音はちょうど 0.300 倍。録った音に現れるのは 29〜30ms 後（`examples/duck_probe.rs`、2回とも同じ）。
+- **C5（解決、2026-12-29）：** Windows 全体の音量を半分にしても、録った音は変わらない（1.000 倍）。
 - **C2（解決、2026-12-29）：** 形式は受け取るのではなく、こちらから指定する。48kHz・2ch・float32（`autoconvert: true`）が通り、10ms ごとに届く。対象が無音のときも無音のデータが同じ間隔で届く。モノラルの音は左右に約 3dB ずつ下がって入る。
 
 **要確認**
@@ -25,8 +27,6 @@
 | # | 何を | どう確かめるか | 段階 |
 |---|---|---|---|
 | C7 | Udemy など、コピー防止（DRM）つきの動画の音が拾えるか | Shin さんの Udemy の講座を流し、取り込み元に選ぶ。「取り込み元から音が出ていません」が出たら拾えていない | 2 |
-| C4 | アプリの音量（ISimpleAudioVolume）を下げると、アプリ単位の録音の音も小さくなるか | 1kHz の音を流し、音量 1.0 と 0.3 で録った音の大きさ（RMS）を比べる | 3 |
-| C5 | Windows 全体の音量（マスター）を変えると録った音の大きさが変わるか | 同上 | 3 |
 
 出典：Microsoft Learn「PROCESS_LOOPBACK_MODE」「Application loopback audio capture」「Loopback Recording」「Session Volume Controls」、docs.rs の wasapi クレート。
 
