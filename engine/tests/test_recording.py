@@ -1,6 +1,7 @@
 """読み上げ音声の保存と、1本の WAV への書き出し（docs/pipeline.md §8.3）。"""
 
 import io
+import sys
 import threading
 import time
 import wave
@@ -10,11 +11,12 @@ import pytest
 
 from livedub import main as main_module
 from livedub.engines.base import TtsResult
-from livedub.recording import VoiceError, VoiceRecorder, export_voice, session_dir
+from livedub.recording import VoiceError, VoiceRecorder, downloads_dir, export_voice, session_dir
 from livedub.store import Store, Utterance
 from test_api import UI, client, wait_for  # noqa: F401
 from test_runner import speech, world  # noqa: F401
 
+REAL_DOWNLOADS = downloads_dir  # conftest が差し替える前のもの
 RATE = 1000  # 1ms = 1サンプル
 
 
@@ -54,15 +56,32 @@ def saved(config, tmp_path):
     store.close()
 
 
-def test_sentences_are_placed_at_the_time_they_were_played(saved):
+def test_sentences_are_placed_at_the_time_they_were_played(saved, downloads):
     config, store, make = saved
     sid = make((100, 300, 200, 1), (None, None, 200, 2), (500, 600, 100, 3))  # 2つ目は飛ばした文
     r = export_voice(config, store, sid)
     x = read(r.path)
     assert (r.sentences, r.missing, r.sec, len(x)) == (2, 0, 0.6, 600)
     assert not x[:100].any() and (x[100:300] == 1).all() and not x[300:500].any() and (x[500:] == 3).all()
-    assert r.path == session_dir(config, sid) / "voice.wav"
-    assert [p.name for p in r.path.parent.iterdir() if p.is_file()] == ["voice.wav"]  # 書きかけを残さない
+    started = store.session(sid)["started_at"]  # 例 2026-12-29T23:00:19+09:00
+    assert r.path == downloads / f"LiveDub_{started[:10]}_{started[11:13]}{started[14:16]}_{sid}.wav"
+    assert list(downloads.iterdir()) == [r.path]  # 書きかけを残さない
+
+
+def test_the_folder_can_be_chosen(saved, downloads, tmp_path):
+    config, store, make = saved
+    sid = make((0, 100, 100, 1))
+    config["voice"]["export_dir"] = str(tmp_path)
+    assert export_voice(config, store, sid).path.parent == tmp_path
+    config["voice"]["export_dir"] = str(tmp_path / "外した USB")
+    with pytest.raises(VoiceError, match="フォルダーがありません"):  # 黙って別の場所に書かない
+        export_voice(config, store, sid)
+    assert not list(downloads.iterdir())
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows だけ")
+def test_windows_tells_where_downloads_is():
+    assert REAL_DOWNLOADS().is_absolute() and REAL_DOWNLOADS().is_dir()
 
 
 def test_a_sentence_stopped_halfway_is_cut_but_jitter_is_not(saved):
@@ -96,14 +115,14 @@ def test_nothing_to_export(saved):
             export_voice(config, store, sid)
 
 
-def test_different_formats_are_refused(saved):
+def test_different_formats_are_refused(saved, downloads):
     config, store, make = saved
     sid = make((0, 100, 100, 1), (200, 300, 100, 1))
     first = sorted((session_dir(config, sid) / "tts").iterdir())[0]
     first.write_bytes(tone(100, 1, 2000))
     with pytest.raises(VoiceError, match="形式"):
         export_voice(config, store, sid)
-    assert not (session_dir(config, sid) / "voice.wav").exists()
+    assert not list(downloads.iterdir())
 
 
 def test_adding_does_not_wait_for_the_disk(tmp_path, monkeypatch):
@@ -148,7 +167,7 @@ def test_failing_to_save_is_told_once_and_reading_goes_on(world, tmp_path):  # n
     assert ["保存できません" in e["message"] for e in world.of("error")] == [True]
 
 
-def test_export_from_the_screen(client, tmp_path):  # noqa: F811
+def test_export_from_the_screen(client, downloads):  # noqa: F811
     assert client.put("/api/settings", json={"voice.save": True}).json()["voice.save"] is True
     with client.websocket_connect("ws://127.0.0.1/ws/events", headers=UI) as ws:
         client.post("/api/session/start", json={"file": str(client.file), "mute": True})
@@ -160,18 +179,18 @@ def test_export_from_the_screen(client, tmp_path):  # noqa: F811
         assert voice["session"] == sid and voice["count"] >= 1
         wait_for(ws, lambda e: e.get("state") == "stopped" and "id" not in e)
     r = client.post(f"/api/sessions/{sid}/voice").json()
-    assert r["path"] == str(tmp_path / "sessions" / str(sid) / "voice.wav") and r["sentences"] == voice["count"]
+    assert list(map(str, downloads.iterdir())) == [r["path"]] and r["sentences"] == voice["count"]
     assert client.post("/api/sessions/999/voice").status_code == 400
     with client.websocket_connect("ws://127.0.0.1/ws/events", headers=UI) as ws:  # 設定画面から戻っても、ボタンが残る
         assert wait_for(ws, lambda e: e["type"] == "voice") == voice
 
 
-def test_export_from_the_command_line(saved, capsys, monkeypatch):
+def test_export_from_the_command_line(saved, capsys, downloads):
     config, store, make = saved
-    sid = make((0, 100, 100, 1))
+    make((0, 100, 100, 1))
     data = f"app.data_dir={config['app']['data_dir']}"
     assert main_module.main(["--set", data, "voice"]) == 0
-    assert str(session_dir(config, sid) / "voice.wav") in capsys.readouterr().out
+    assert str(next(downloads.iterdir())) in capsys.readouterr().out
     assert main_module.main(["--set", data, "voice", "--session", "99"]) == 1
 
 

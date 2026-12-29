@@ -104,3 +104,5 @@ button.primary { background: var(--ok); border-color: var(--ok); color: light-da
 .voice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 12px 16px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
 .voice p { flex: 1 1 320px; margin: 0; }
 .voice .path { display: block; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; user-select: all; }
+.settings h3 { margin: 16px 0 8px; font-size: 15px; }
+.settings .row .path { flex: 1 1 280px; display: flex; align-items: center; min-height: 44px; margin: 0; overflow-wrap: anywhere; }

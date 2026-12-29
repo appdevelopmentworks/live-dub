@@ -23,7 +23,7 @@ from .. import __version__
 from ..check import run_checks, to_json
 from ..config import Config, ConfigError
 from ..engines.base import EngineError, EngineUnavailable
-from ..recording import VoiceError
+from ..recording import VoiceError, downloads_dir
 from ..services import list_models, status
 from ..settings import EDITABLE, current
 from ..sources.live import decode
@@ -123,7 +123,7 @@ def create_app(config: Config, manager: SessionManager | None = None, hub: Hub |
 
     @app.get("/api/settings")
     def settings() -> dict[str, Any]:
-        return current(config)
+        return current(config) | {"downloads_dir": str(downloads_dir())}  # voice.export_dir が空のときの書き出し先
 
     @app.put("/api/settings")
     def change_settings(body: dict[str, Any]) -> dict[str, Any]:
@@ -131,11 +131,14 @@ def create_app(config: Config, manager: SessionManager | None = None, hub: Hub |
             raise HTTPException(400, f"変えられない設定です: {'、'.join(sorted(unknown))}")
         if "llm.model" in body and body["llm.model"] not in [m["name"] for m in models()]:
             raise HTTPException(400, f"使えないモデルです: {body['llm.model']}")
+        folder = body.get("voice.export_dir")
+        if folder and isinstance(folder, str) and not (Path(folder).is_absolute() and Path(folder).is_dir()):
+            raise HTTPException(400, f"フォルダーがありません: {folder}")
         try:
             manager.change_settings(body)
         except ConfigError as e:
             raise HTTPException(400, str(e)) from e
-        return current(config)
+        return settings()
 
     @app.get("/api/llm/models")
     def llm_models() -> dict[str, Any]:

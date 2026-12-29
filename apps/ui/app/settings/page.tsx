@@ -3,15 +3,15 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import {
-  type EngineState, type Models, type Settings, type Trial,
-  fetchModels, fetchSettings, saveSettings, tryModel, watchEngine,
+  type EngineState, type Models, type Settings, type SettingsView, type Trial,
+  fetchModels, fetchSettings, pickFolder, saveSettings, tryModel, watchEngine,
 } from "../../lib/engine";
 
 const text = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export default function SettingsPage() {
   const [engine, setEngine] = useState<EngineState>({ status: "starting" });
-  const [settings, setSettings] = useState<Settings | null>(null);
+  const [settings, setSettings] = useState<SettingsView | null>(null);
   const [models, setModels] = useState<Models | null>(null);
   const [trial, setTrial] = useState<Trial | null>(null);
   const [trying, setTrying] = useState(false);
@@ -52,6 +52,16 @@ export default function SettingsPage() {
       setFailure(text(e));
     } finally {
       setTrying(false);
+    }
+  };
+
+  const folder = settings ? settings["voice.export_dir"] || settings.downloads_dir : "";
+  const changeFolder = async () => {
+    try {
+      const chosen = await pickFolder(folder);
+      if (chosen !== null) await save({ "voice.export_dir": chosen });
+    } catch (e) {
+      setFailure(text(e));
     }
   };
 
@@ -107,7 +117,15 @@ export default function SettingsPage() {
             onChange={(e) => void save({ "voice.save": e.target.checked })} />
           <span>読み上げの音声を保存する</span>
         </label>
-        <p className="detail">次に「開始」を押したときから、読み上げた文を1つずつ WAV で保存します。停止すると、読み上げた時刻どおりに並べて1本の WAV に書き出せます。保存先はこの PC の中だけです。</p>
+        <p className="detail">次に「開始」を押したときから、読み上げた文を1つずつ WAV で保存します。停止すると、読み上げた時刻どおりに並べて1本の WAV に書き出せます。</p>
+        <h3 id="export-dir">1本の WAV の書き出し先</h3>
+        <div className="row">
+          <p className="path" aria-labelledby="export-dir">{folder}</p>
+          <button type="button" disabled={!settings} onClick={() => void changeFolder()}>変更…</button>
+          {settings?.["voice.export_dir"] && (
+            <button type="button" onClick={() => void save({ "voice.export_dir": "" })}>ダウンロードフォルダーに戻す</button>
+          )}
+        </div>
       </section>
 
       <section>

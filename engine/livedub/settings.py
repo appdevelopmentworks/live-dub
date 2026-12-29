@@ -8,7 +8,7 @@ from typing import Any
 from .config import Config
 from .store import Store
 
-EDITABLE = ("llm.model", "services.auto_start", "voice.save")
+EDITABLE = ("llm.model", "services.auto_start", "voice.save", "voice.export_dir")
 
 
 def current(config: Config) -> dict[str, Any]:

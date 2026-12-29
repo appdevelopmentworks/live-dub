@@ -119,17 +119,21 @@ export type ServiceApp = "ollama" | "aivis";
 /** app が null なら、公式のアプリではないもの（つなぐ先を変えている）。起動も案内もしない */
 export type ServiceItem = { app: ServiceApp | null; name: string; running: boolean };
 export type Services = { auto_start: boolean; start_timeout_sec: number; poll_sec: number; items: ServiceItem[] };
-export type Settings = { "llm.model": string; "services.auto_start": boolean; "voice.save": boolean };
+export type Settings = { "llm.model": string; "services.auto_start": boolean; "voice.save": boolean; "voice.export_dir": string };
+/** downloads_dir は、voice.export_dir が空のときの書き出し先 */
+export type SettingsView = Settings & { downloads_dir: string };
 export type Models = { current: string; models: { name: string; size_gb: number }[] };
 export type ExportedVoice = { path: string; sec: number; sentences: number; missing: number };
 export type Trial = { model: string; results: { en: string; ja: string; sec: number; error: string }[] };
 
 export const fetchServices = (port: number) => request<Services>(port, "services");
-export const fetchSettings = (port: number) => request<Settings>(port, "settings");
-export const saveSettings = (port: number, values: Partial<Settings>) => request<Settings>(port, "settings", "PUT", values);
+export const fetchSettings = (port: number) => request<SettingsView>(port, "settings");
+export const saveSettings = (port: number, values: Partial<Settings>) => request<SettingsView>(port, "settings", "PUT", values);
 export const fetchModels = (port: number) => request<Models>(port, "llm/models");
 export const exportVoice = (port: number, session: number) => request<ExportedVoice>(port, `sessions/${session}/voice`, "POST");
 export const tryModel = (port: number) => request<Trial>(port, "llm/try", "POST");
 
+/** フォルダーを選ぶ窓を出す。やめたら null */
+export const pickFolder = (start: string) => invoke<string | null>("pick_folder", { start });
 export const startService = (service: ServiceApp) => invoke<"started" | "missing">("service_start", { service });
 export const openDownload = (service: ServiceApp) => invoke<void>("service_download", { service });

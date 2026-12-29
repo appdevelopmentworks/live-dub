@@ -65,6 +65,7 @@ live-dub/
 │  │     │  │  ├─ win_process.rs # プロセスループバック（include / exclude）
 │  │     │  │  └─ resample.rs    # 48kHz → 16kHz、ステレオ → モノラル
 │  │     │  ├─ sessions.rs       # 音を出しているアプリの一覧（IAudioSessionManager2）
+│  │     │  ├─ folder.rs         # フォルダーを選ぶ窓
 │  │     │  ├─ services.rs       # Ollama と AivisSpeech のアプリを探して起動する
 │  │     │  ├─ mixer.rs          # Windows の音量ミキサーを読む・変える
 │  │     │  ├─ duck.rs           # 音量を下げる・戻す・異常終了後の復元
@@ -118,7 +119,7 @@ live-dub/
 │  ├─ wer.py                     # 単語誤り率の計算
 │  └─ bench_sentences_{en,ja}.txt  # bench 用の文（各 50 文）
 ├─ samples/                      # 検証用の音声と正解の字幕（git に入れない。置き場所だけ）
-└─ data/                         # git に入れない。読み上げの音声は sessions/番号/tts/ と sessions/番号/voice.wav
+└─ data/                         # git に入れない。文ごとの読み上げの音声は sessions/番号/tts/
 ```
 
 ## 3. プロセスと起動の順番
@@ -181,7 +182,7 @@ WebSocket `/ws/events`。JSON。
 |---|---|---|
 | GET | `/api/health` | 生きているか |
 | GET | `/api/check` | 疎通確認の結果 |
-| GET/PUT | `/api/settings` | 画面で変えられる設定（いまは `llm.model`、`services.auto_start`、`voice.save`） |
+| GET/PUT | `/api/settings` | 画面で変えられる設定（いまは `llm.model`、`services.auto_start`、`voice.save`、`voice.export_dir`）。`downloads_dir` は `voice.export_dir` が空のときの書き出し先 |
 | GET | `/api/services` | Ollama と AivisSpeech が動いているか |
 | GET | `/api/llm/models` | 翻訳に使えるモデル（この PC の外で動くものと、文章を作れないものは除く） |
 | POST | `/api/llm/try` | いまの翻訳モデルで、決まった3文を訳してみる（動いている間は 409） |

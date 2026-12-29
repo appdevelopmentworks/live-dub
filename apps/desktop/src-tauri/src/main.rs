@@ -2,6 +2,7 @@
 
 mod capture;
 mod duck;
+mod folder;
 #[cfg(windows)]
 mod mixer;
 mod services;
@@ -23,6 +24,7 @@ fn main() {
         .manage(duck::Duck::start(state))
         .invoke_handler(tauri::generate_handler![
             sidecar::engine_state,
+            folder::pick_folder,
             services::service_start,
             services::service_download,
             sessions::audio_apps,

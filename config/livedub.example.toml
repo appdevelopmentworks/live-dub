@@ -118,6 +118,7 @@ output_device = ""                 # 空なら既定の出力
 
 [voice]
 save = false                       # 読み上げた音声を、文ごとの WAV で保存する（data/sessions/番号/tts/）。画面の「設定」で変えられる
+export_dir = ""                    # 1本の WAV の書き出し先。空ならダウンロードフォルダー。画面の「設定」で変えられる
 cut_tolerance_ms = 100             # 1本の WAV にするとき、聞こえた長さがこれより短い文は、途中で止めた文とみなして切る
 
 [duck]

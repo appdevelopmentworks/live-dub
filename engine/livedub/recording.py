@@ -5,12 +5,16 @@ from __future__ import annotations
 import logging
 import queue
 import struct
+import sys
 import threading
+import uuid
 import wave
 from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 from .config import Config
 from .store import Store
@@ -24,6 +28,31 @@ class VoiceError(RuntimeError):
 
 def session_dir(config: Config, session_id: int) -> Path:
     return config.data_dir / "sessions" / str(session_id)
+
+
+def downloads_dir() -> Path:
+    """ダウンロードフォルダー。場所を変えている人もいるので、Windows に聞く。"""
+    if sys.platform == "win32":
+        import ctypes
+
+        folder_id = uuid.UUID("374DE290-123F-4565-9164-39C4925E467B").bytes_le  # FOLDERID_Downloads
+        found = ctypes.c_wchar_p()
+        ok = ctypes.windll.shell32.SHGetKnownFolderPath(folder_id, 0, None, ctypes.byref(found)) == 0
+        path = found.value
+        ctypes.windll.ole32.CoTaskMemFree(found)
+        if ok and path:
+            return Path(path)
+    return Path.home() / "Downloads"
+
+
+def export_file(config: Config, session: dict[str, Any]) -> Path:
+    """1本の WAV の場所。フォルダーがなくなっていたら、黙って別の場所には書かない。"""
+    chosen = config["voice"]["export_dir"]
+    folder = Path(chosen) if chosen else downloads_dir()
+    if not folder.is_dir():
+        raise VoiceError(f"書き出し先のフォルダーがありません: {folder}（「設定」で選び直してください）")
+    started = datetime.fromisoformat(session["started_at"])
+    return folder / f"LiveDub_{started:%Y-%m-%d_%H%M}_{session['id']}.wav"
 
 
 def sentence_file(folder: Path, utterance_id: int) -> Path:
@@ -91,7 +120,8 @@ def export_voice(config: Config, store: Store, session_id: int | None = None) ->
     form = next((sound[0] for _, path in files if (sound := _read(path))), None)
     if form is None:
         raise VoiceError(f"セッション {session['id']} には、保存した読み上げの音声がありません")
-    out, part = folder / "voice.wav", folder / "voice.wav.part"
+    out = export_file(config, session)
+    part = out.with_name(out.name + ".part")
     try:
         with part.open("wb") as f:
             sec, placed = _join(f, form, files, config["voice"]["cut_tolerance_ms"])
