@@ -72,9 +72,15 @@ uv run livedub-engine bench all --file ..\samples\lecture01.wav --label cpu     
 **ねらい：** 公開の比較が見つからなかったので、同じ音で並べて測る。
 
 1. 検証モードをオンにして音声1〜5を流し、LiveDub の文字起こし（segments の text、捨てた区切りは除く）を保存する。
-2. 同じ音声を Windows のライブキャプション（Windows キー＋Ctrl＋L）で流し、`tools/livecaptions_dump.py` で字幕の文字を書き出す。
-   - ライブキャプションの字幕の窓の文字は、Windows の UI Automation で読める（LiveCaptions-Translator という無料アプリが同じ方法で読んでいる）。0.5 秒ごとに読み、増えた分だけを足していく。
+2. 同じ音声を Windows のライブキャプション（Windows キー＋Ctrl＋L）で流し、`tools/livecaptions_dump.ps1` で字幕の文字を書き出す（先にライブキャプションの言語を英語にする）。
+   - ライブキャプションの字幕の窓の文字は、Windows の UI Automation で読める（LiveCaptions-Translator という無料アプリが同じ方法で読んでいる）。0.5 秒ごとに読んだまま残し、`tools/wer.py` が1本につなぐ（字幕は出たあとで直されるので、最後の形を使う）。
    - LiveDub と同時に流してもよいが、GPU と CPU の取り合いで LiveDub の速さが変わるので、精度だけを見る回として分ける。
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File tools\livecaptions_dump.ps1 -Seconds 180 -Out measurements\raw\lecture01_lc.txt
+   cd engine
+   uv run python ..\tools\wer.py --prefix --ref ..\samples\lecture01.srt --hyp session:50 --hyp ..\measurements\raw\lecture01_lc.txt
+   ```
+
 3. `tools/wer.py` で、正解の字幕と比べた単語誤り率（WER）を出す。比べる前に、両方とも小文字にする、句読点を取る、数字の書き方をそろえる（`twenty five` と `25`）。
 4. 記録する表：
 
