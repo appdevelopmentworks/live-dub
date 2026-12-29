@@ -5,54 +5,22 @@ from __future__ import annotations
 import logging
 import queue
 import struct
-import sys
 import threading
-import uuid
 import wave
 from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass
-from datetime import datetime
 from pathlib import Path
-from typing import Any
 
 from .config import Config
+from .exports import ExportError, session_file
 from .store import Store
 
 log = logging.getLogger(__name__)
 
 
-class VoiceError(RuntimeError):
-    """書き出せない。message は画面にそのまま出せる日本語にする。"""
-
-
 def session_dir(config: Config, session_id: int) -> Path:
     return config.data_dir / "sessions" / str(session_id)
-
-
-def downloads_dir() -> Path:
-    """ダウンロードフォルダー。場所を変えている人もいるので、Windows に聞く。"""
-    if sys.platform == "win32":
-        import ctypes
-
-        folder_id = uuid.UUID("374DE290-123F-4565-9164-39C4925E467B").bytes_le  # FOLDERID_Downloads
-        found = ctypes.c_wchar_p()
-        ok = ctypes.windll.shell32.SHGetKnownFolderPath(folder_id, 0, None, ctypes.byref(found)) == 0
-        path = found.value
-        ctypes.windll.ole32.CoTaskMemFree(found)
-        if ok and path:
-            return Path(path)
-    return Path.home() / "Downloads"
-
-
-def export_file(config: Config, session: dict[str, Any]) -> Path:
-    """1本の WAV の場所。フォルダーがなくなっていたら、黙って別の場所には書かない。"""
-    chosen = config["voice"]["export_dir"]
-    folder = Path(chosen) if chosen else downloads_dir()
-    if not folder.is_dir():
-        raise VoiceError(f"書き出し先のフォルダーがありません: {folder}（「設定」で選び直してください）")
-    started = datetime.fromisoformat(session["started_at"])
-    return folder / f"LiveDub_{started:%Y-%m-%d_%H%M}_{session['id']}.wav"
 
 
 def sentence_file(folder: Path, utterance_id: int) -> Path:
@@ -112,22 +80,22 @@ def export_voice(config: Config, store: Store, session_id: int | None = None) ->
     """読み上げた時刻どおりに並べ、間を無音で埋める。0 秒はセッションの始まり。id を省くと、いちばん新しいセッション。"""
     session = store.session(session_id)
     if session is None:
-        raise VoiceError("セッションの記録がありません")
+        raise ExportError("セッションの記録がありません")
     folder = session_dir(config, session["id"])
     rows = sorted((r for r in store.utterances(session["id"]) if r["play_start_ms"] is not None),
                   key=lambda r: r["play_start_ms"])
     files = [(r, sentence_file(folder / "tts", r["id"])) for r in rows]
     form = next((sound[0] for _, path in files if (sound := _read(path))), None)
     if form is None:
-        raise VoiceError(f"セッション {session['id']} には、保存した読み上げの音声がありません")
-    out = export_file(config, session)
+        raise ExportError(f"セッション {session['id']} には、保存した読み上げの音声がありません")
+    out = session_file(config, session, ".wav")
     part = out.with_name(out.name + ".part")
     try:
         with part.open("wb") as f:
             sec, placed = _join(f, form, files, config["voice"]["cut_tolerance_ms"])
         part.replace(out)
     except (OSError, struct.error, wave.Error) as e:  # struct.error は、WAV に入る大きさ（4GB）を超えたとき
-        raise VoiceError(f"1本の WAV に書き出せません: {e}") from e
+        raise ExportError(f"1本の WAV に書き出せません: {e}") from e
     finally:
         with suppress(OSError):
             part.unlink(missing_ok=True)
@@ -145,7 +113,7 @@ def _join(f, form: tuple[int, int, int], files: list, tolerance_ms: float) -> tu
             if (sound := _read(path)) is None:
                 continue
             if sound[0] != form:
-                raise VoiceError("音声の形式が途中で変わっているので、1本にできません")
+                raise ExportError("音声の形式が途中で変わっているので、1本にできません")
             data = sound[1]
             start = round(row["play_start_ms"] * rate / 1000)
             while pos < start:  # 長い無音でもメモリを使いすぎないよう、1秒ずつ書く

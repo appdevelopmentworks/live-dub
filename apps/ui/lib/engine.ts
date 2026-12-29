@@ -103,11 +103,13 @@ export async function post(port: number, path: string, body?: unknown): Promise<
   throw new Error(typeof data?.detail === "string" ? data.detail : `HTTP ${res.status}`);
 }
 
+/** body がファイルなら、中身をそのまま送る */
 async function request<T>(port: number, path: string, method = "GET", body?: unknown): Promise<T> {
+  const json = body !== undefined && !(body instanceof Blob);
   const res = await fetch(`http://127.0.0.1:${port}/api/${path}`, {
     method,
-    headers: body === undefined ? {} : { "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    headers: json ? { "Content-Type": "application/json" } : {},
+    body: json ? JSON.stringify(body) : (body as Blob | undefined),
   });
   const data = (await res.json().catch(() => null)) as { detail?: unknown } | null;
   if (!res.ok) throw new Error(typeof data?.detail === "string" ? data.detail : `HTTP ${res.status}`);
@@ -119,10 +121,18 @@ export type ServiceApp = "ollama" | "aivis";
 /** app が null なら、公式のアプリではないもの（つなぐ先を変えている）。起動も案内もしない */
 export type ServiceItem = { app: ServiceApp | null; name: string; running: boolean };
 export type Services = { auto_start: boolean; start_timeout_sec: number; poll_sec: number; items: ServiceItem[] };
-export type Settings = { "llm.model": string; "services.auto_start": boolean; "voice.save": boolean; "voice.export_dir": string };
-/** downloads_dir は、voice.export_dir が空のときの書き出し先 */
+export type Settings = { "llm.model": string; "services.auto_start": boolean; "voice.save": boolean; "export.dir": string };
+/** downloads_dir は、export.dir が空のときの書き出し先 */
 export type SettingsView = Settings & { downloads_dir: string };
 export type Models = { current: string; models: { name: string; size_gb: number }[] };
+export type Term = { en: string; ja: string; note: string };
+/** note を省くと今のメモを残す。instead_of は、英語を直す前の語 */
+export type TermChange = { en: string; ja: string; note?: string; instead_of?: string };
+export type PastSession = {
+  id: number; started_at: string; source_name: string; note: string; sec: number; sentences: number; voices: number; lag_sec: number | null;
+};
+export type PastLine = { id: number; start_ms: number; en: string; ja: string; mode: string };
+export type SubtitleFormat = "srt-ja" | "srt-en" | "srt-both" | "md";
 export type ExportedVoice = { path: string; sec: number; sentences: number; missing: number };
 export type Trial = { model: string; results: { en: string; ja: string; sec: number; error: string }[] };
 
@@ -131,9 +141,23 @@ export const fetchSettings = (port: number) => request<SettingsView>(port, "sett
 export const saveSettings = (port: number, values: Partial<Settings>) => request<SettingsView>(port, "settings", "PUT", values);
 export const fetchModels = (port: number) => request<Models>(port, "llm/models");
 export const exportVoice = (port: number, session: number) => request<ExportedVoice>(port, `sessions/${session}/voice`, "POST");
+export const fetchGlossary = (port: number) => request<Term[]>(port, "glossary");
+export const putTerm = (port: number, term: TermChange) => request<Term[]>(port, "glossary", "PUT", term);
+export const deleteTerm = (port: number, en: string) => request<Term[]>(port, `glossary?en=${encodeURIComponent(en)}`, "DELETE");
+export const exportGlossary = (port: number) => request<{ path: string }>(port, "glossary/export", "POST");
+export const importGlossary = (port: number, file: File) =>
+  request<{ added: number; changed: number; skipped: number }>(port, "glossary/import", "POST", file);
+export const fetchSessions = (port: number) => request<PastSession[]>(port, "sessions");
+export const fetchLines = (port: number, id: number) => request<PastLine[]>(port, `sessions/${id}`);
+export const deleteSession = (port: number, id: number) => request<unknown>(port, `sessions/${id}`, "DELETE");
+export const exportSubtitles = (port: number, id: number, format: SubtitleFormat) =>
+  request<{ path: string }>(port, `sessions/${id}/export?format=${format}`, "POST");
 export const tryModel = (port: number) => request<Trial>(port, "llm/try", "POST");
 
 /** フォルダーを選ぶ窓を出す。やめたら null */
 export const pickFolder = (start: string) => invoke<string | null>("pick_folder", { start });
 export const startService = (service: ServiceApp) => invoke<"started" | "missing">("service_start", { service });
 export const openDownload = (service: ServiceApp) => invoke<void>("service_download", { service });
+
+/** 画面に出す、失敗の理由 */
+export const reason = (e: unknown) => (e instanceof Error ? e.message : String(e));

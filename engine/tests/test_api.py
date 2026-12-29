@@ -27,6 +27,7 @@ def client(config, tmp_path, monkeypatch):
     manager = SessionManager(config, hub.emit, lambda c: Engines(FakeAsr(texts=["This is a full test sentence."]), FakeLlm(), FakeTts()),
                              lambda: lambda f: float(np.abs(f).max() > 0.01))
     with TestClient(create_app(config, manager, hub), base_url="http://127.0.0.1") as c:
+        c.app_manager = manager
         c.file = tmp_path / "音.wav"
         c.file.write_bytes(b"x")
         yield c

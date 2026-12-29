@@ -116,14 +116,14 @@ def test_settings_are_saved_and_checked(client, tmp_path, downloads):
     where = {"downloads_dir": str(downloads)}
     assert client.get("/api/settings").json() == {
         "llm.model": "muse-glimmer-1.5:latest", "services.auto_start": True, "voice.save": False,
-        "voice.export_dir": ""} | where
-    new = {"llm.model": "gemma4:latest", "services.auto_start": False, "voice.save": True, "voice.export_dir": str(tmp_path)}
+        "export.dir": ""} | where
+    new = {"llm.model": "gemma4:latest", "services.auto_start": False, "voice.save": True, "export.dir": str(tmp_path)}
     r = client.put("/api/settings", json=new)
     assert r.json() == new | where
     assert read_saved(tmp_path / "livedub.sqlite") == new
     for bad in ({"llm.base_url": "http://example.com"}, {"services.auto_start": "yes"}, {"llm.model": 3},
-                {"llm.model": "big:cloud"}, {"llm.model": "none:latest"}, {"voice.export_dir": 3},
-                {"voice.export_dir": "Downloads"}, {"voice.export_dir": str(tmp_path / "none")}, {"downloads_dir": "C:/"}):
+                {"llm.model": "big:cloud"}, {"llm.model": "none:latest"}, {"export.dir": 3},
+                {"export.dir": "Downloads"}, {"export.dir": str(tmp_path / "none")}, {"downloads_dir": "C:/"}):
         assert client.put("/api/settings", json=bad).status_code == 400
     assert client.get("/api/settings").json() == r.json()
 

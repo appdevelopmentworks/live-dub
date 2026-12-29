@@ -54,6 +54,7 @@ uv run livedub-engine --port 0   # サーバーだけを起動
 # ファイルを実時間で流して全体を動かす（--mute は音なし、--max-sec 60 は初めの60秒だけ）
 uv run livedub-engine --source file --file ..\samples\lecture01.wav
 uv run livedub-engine report     # 直近のセッションの遅れと内訳（M1）
+uv run livedub-engine subtitles --format srt-ja   # 直近のセッションの字幕を書き出す（srt-en、srt-both、md も）
 uv run livedub-engine voice      # 保存した読み上げの音声を、1本の WAV にする（保存は --set voice.save=true か設定画面で）
 
 # エンジン単体の速さ（docs/measurement.md M2。結果は data/bench/ に残る）

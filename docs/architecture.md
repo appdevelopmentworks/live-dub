@@ -82,6 +82,10 @@ live-dub/
 │  │  ├─ main.py                 # 起動引数、サーバーの起動（PORT= を出す）
 │  │  ├─ config.py               # 設定の読み込み。127.0.0.1 以外の接続先を拒否
 │  │  ├─ services.py             # Ollama と AivisSpeech が動いているか
+│  │  ├─ exports.py              # 書き出し先のフォルダーとファイルの名前
+│  │  ├─ glossary.py             # 用語集の CSV
+│  │  ├─ history.py              # 過去のセッションの一覧、字幕の書き出し、消去
+│  │  ├─ subtitles.py            # SRT と Markdown
 │  │  ├─ recording.py            # 読み上げた音声の保存と、1本の WAV への書き出し
 │  │  ├─ settings.py             # 画面で変えられる設定
 │  │  ├─ check.py                # 疎通確認（CLI と /api/check で共用）
@@ -182,17 +186,19 @@ WebSocket `/ws/events`。JSON。
 |---|---|---|
 | GET | `/api/health` | 生きているか |
 | GET | `/api/check` | 疎通確認の結果 |
-| GET/PUT | `/api/settings` | 画面で変えられる設定（いまは `llm.model`、`services.auto_start`、`voice.save`、`voice.export_dir`）。`downloads_dir` は `voice.export_dir` が空のときの書き出し先 |
+| GET/PUT | `/api/settings` | 画面で変えられる設定（いまは `llm.model`、`services.auto_start`、`voice.save`、`export.dir`）。`downloads_dir` は `export.dir` が空のときの書き出し先 |
 | GET | `/api/services` | Ollama と AivisSpeech が動いているか |
 | GET | `/api/llm/models` | 翻訳に使えるモデル（この PC の外で動くものと、文章を作れないものは除く） |
 | POST | `/api/llm/try` | いまの翻訳モデルで、決まった3文を訳してみる（動いている間は 409） |
 | GET | `/api/tts/speakers` | 話者とスタイルの一覧 |
 | POST | `/api/tts/preview` | 選んだ声で試しに読む |
-| GET/PUT | `/api/glossary` | 用語集 |
+| GET/PUT/DELETE | `/api/glossary` | 用語集。PUT は1語を足すか直す、DELETE は `?en=` の語を消す |
+| POST | `/api/glossary/import` / `export` | CSV の読み込み（中身をそのまま送る）と書き出し |
 | POST | `/api/session/start` / `stop` | セッションの開始・終了 |
 | POST | `/api/speak/pause` / `resume` / `skip` | 読み上げの操作 |
 | GET | `/api/sessions` | 履歴の一覧 |
-| GET | `/api/sessions/{id}/export?format=srt-ja|srt-en|srt-both|md` | 書き出し |
+| GET/DELETE | `/api/sessions/{id}` | 字幕の全文、記録と文ごとの音声を消す（動いているものは 409） |
+| POST | `/api/sessions/{id}/export?format=srt-ja|srt-en|srt-both|md` | 字幕を書き出し先のフォルダーに作る |
 | POST | `/api/sessions/{id}/voice` | 保存した読み上げを1本の WAV にする（動いている間は 409） |
 | GET | `/api/sessions/{id}/lag` | 遅れの集計（measurement 画面用） |
 
@@ -236,14 +242,14 @@ CREATE TABLE utterances (      -- 訳と読み上げの単位（文）
   backlog_sec_at_enqueue REAL
 );
 
-CREATE TABLE glossary (en TEXT PRIMARY KEY, ja TEXT NOT NULL, note TEXT);
+CREATE TABLE glossary (en TEXT PRIMARY KEY COLLATE NOCASE, ja TEXT NOT NULL, note TEXT NOT NULL DEFAULT '');
 
 CREATE TABLE ratings (         -- 訳の評価（measurement.md）
   utterance_id INTEGER PRIMARY KEY, score INTEGER, comment TEXT
 );
 ```
 
-いまあるのは `sessions`・`segments`・`utterances`・`settings`。`glossary`・`ratings` は、それを使う画面を作る段階4で足す（それまで用語集は toml だけに置く）。使った設定はセッションごとに `settings_json` に写す。
+`ratings` はまだない（測定画面と一緒に足す）。用語集の例を写したかどうかは `PRAGMA user_version`（1 なら済み）で見分ける。使った設定はセッションごとに `settings_json` に写す。
 
 設定は、toml の初期値、`settings` 表（画面で変えたもの）、コマンドの `--set` の順に重ねる。動いている間に変えた設定は、次の開始から効く。翻訳モデルを変えたら、前のモデルは次に使うときに GPU から降ろす。
 

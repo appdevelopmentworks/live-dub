@@ -5,19 +5,16 @@ import { type FormEvent, useEffect, useReducer, useRef, useState } from "react";
 import { type AudioApp, type Choice, appLabel, audioApps, startCapture } from "../lib/capture";
 import { invoke } from "@tauri-apps/api/core";
 import { type Duck, type EngineState, fetchDuck, post, watchEngine, watchEvents } from "../lib/engine";
-import { EMPTY, reduce } from "../lib/subtitles";
+import { EMPTY, type Line, reduce } from "../lib/subtitles";
+import { clock } from "../lib/time";
 import { SetupPanel } from "./setup-panel";
+import { TermDialog } from "./term-dialog";
 import { VoicePanel } from "./voice-panel";
 
 const FILE_KEY = "livedub.file";
 const CHOICE_KEY = "livedub.source";
 const DUCK_KEY = "livedub.duck";
 const APPS_INTERVAL_MS = 3000;
-
-function clock(ms: number): string {
-  const s = Math.max(0, Math.floor(ms / 1000));
-  return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
-}
 
 export default function MainPage() {
   const [engine, setEngine] = useState<EngineState>({ status: "starting" });
@@ -29,6 +26,7 @@ export default function MainPage() {
   const [failure, setFailure] = useState("");
   const [duck, setDuck] = useState<Duck | null>(null);
   const [follow, setFollow] = useState(true);
+  const [adding, setAdding] = useState<{ word: string; line: Line } | null>(null);
   const list = useRef<HTMLDivElement>(null);
   const port = engine.status === "ready" ? engine.port : null;
 
@@ -108,6 +106,7 @@ export default function MainPage() {
       <header>
         <h1>LiveDub</h1>
         <nav>
+          <Link href="/history" className="link">履歴</Link>
           <Link href="/settings" className="link">設定</Link>
           <Link href="/check" className="link">疎通確認</Link>
         </nav>
@@ -174,7 +173,11 @@ export default function MainPage() {
           <p className="empty">{view.session === "preparing" ? "モデルを準備しています。はじめは30秒ほどかかります" : "動画を再生すると、そのアプリが「取り込み元」に出ます。選んで「開始」を押してください"}</p>
         )}
         {view.lines.map((l) => (
-          <article key={l.id} className={l.speaking ? "line speaking" : "line"}>
+          <article key={l.id} className={l.speaking ? "line speaking" : "line"}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              setAdding({ word: String(getSelection() ?? "").trim(), line: l });
+            }}>
             <time>{clock(l.startMs)}</time>
             <div>
               <p lang="en" className="en">{l.en}</p>
@@ -184,6 +187,9 @@ export default function MainPage() {
         ))}
         {view.partial && <article className="line"><time /><p lang="en" className="en partial">{view.partial}</p></article>}
       </div>
+      {port !== null && adding && (
+        <TermDialog port={port} word={adding.word} sentence={adding.line} onClose={() => setAdding(null)} />
+      )}
       {!follow && <button type="button" className="latest" onClick={() => setFollow(true)}>最新へ</button>}
     </main>
   );

@@ -9,7 +9,7 @@ from livedub.config import Config, load_config
 def downloads(tmp_path_factory, monkeypatch):
     """テストが本物のダウンロードフォルダーに書かないようにする。"""
     folder = tmp_path_factory.mktemp("Downloads")
-    for module in ("livedub.recording", "livedub.api.routes"):
+    for module in ("livedub.exports", "livedub.api.routes"):
         monkeypatch.setattr(f"{module}.downloads_dir", lambda: folder)
     return folder
 

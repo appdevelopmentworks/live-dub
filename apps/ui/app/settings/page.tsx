@@ -4,10 +4,9 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import {
   type EngineState, type Models, type Settings, type SettingsView, type Trial,
-  fetchModels, fetchSettings, pickFolder, saveSettings, tryModel, watchEngine,
+  fetchModels, fetchSettings, pickFolder, reason, saveSettings, tryModel, watchEngine,
 } from "../../lib/engine";
-
-const text = (e: unknown) => (e instanceof Error ? e.message : String(e));
+import { GlossaryPanel } from "../glossary-panel";
 
 export default function SettingsPage() {
   const [engine, setEngine] = useState<EngineState>({ status: "starting" });
@@ -26,7 +25,7 @@ export default function SettingsPage() {
       setSettings(await fetchSettings(port));
       setModels(await fetchModels(port));
     } catch (e) {
-      setFailure(text(e));
+      setFailure(reason(e));
     }
   }, [port]);
   useEffect(() => void load(), [load]);
@@ -38,7 +37,7 @@ export default function SettingsPage() {
       setSettings(await saveSettings(port, values));
       if ("llm.model" in values) setTrial(null);
     } catch (e) {
-      setFailure(text(e));
+      setFailure(reason(e));
     }
   };
   const attempt = async () => {
@@ -49,19 +48,19 @@ export default function SettingsPage() {
     try {
       setTrial(await tryModel(port));
     } catch (e) {
-      setFailure(text(e));
+      setFailure(reason(e));
     } finally {
       setTrying(false);
     }
   };
 
-  const folder = settings ? settings["voice.export_dir"] || settings.downloads_dir : "";
+  const folder = settings ? settings["export.dir"] || settings.downloads_dir : "";
   const changeFolder = async () => {
     try {
       const chosen = await pickFolder(folder);
-      if (chosen !== null) await save({ "voice.export_dir": chosen });
+      if (chosen !== null) await save({ "export.dir": chosen });
     } catch (e) {
-      setFailure(text(e));
+      setFailure(reason(e));
     }
   };
 
@@ -110,6 +109,8 @@ export default function SettingsPage() {
         )}
       </section>
 
+      {port !== null && <GlossaryPanel port={port} />}
+
       <section>
         <h2>読み上げの音声</h2>
         <label className="check">
@@ -118,12 +119,16 @@ export default function SettingsPage() {
           <span>読み上げの音声を保存する</span>
         </label>
         <p className="detail">次に「開始」を押したときから、読み上げた文を1つずつ WAV で保存します。停止すると、読み上げた時刻どおりに並べて1本の WAV に書き出せます。</p>
-        <h3 id="export-dir">1本の WAV の書き出し先</h3>
+      </section>
+
+      <section>
+        <h2 id="export-dir">書き出し先</h2>
+        <p className="detail">1本の WAV、字幕、用語集の CSV を、このフォルダーに作ります。</p>
         <div className="row">
           <p className="path" aria-labelledby="export-dir">{folder}</p>
           <button type="button" disabled={!settings} onClick={() => void changeFolder()}>変更…</button>
-          {settings?.["voice.export_dir"] && (
-            <button type="button" onClick={() => void save({ "voice.export_dir": "" })}>ダウンロードフォルダーに戻す</button>
+          {settings?.["export.dir"] && (
+            <button type="button" onClick={() => void save({ "export.dir": "" })}>ダウンロードフォルダーに戻す</button>
           )}
         </div>
       </section>

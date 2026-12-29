@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from ..clock import Clock
+from .. import history
 from ..config import Config, set_value
 from ..engines import Engines, create_engines
 from ..engines.base import EngineError
@@ -22,7 +23,7 @@ from ..playback import MutePlayer, Player, SoundPlayer
 from ..recording import Exported, export_voice
 from ..sources.file import FileSource, read_audio
 from ..sources.live import LiveSource
-from ..store import Store
+from ..store import Store, open_store
 
 log = logging.getLogger(__name__)
 
@@ -68,7 +69,7 @@ class SessionManager:
     def store(self) -> Store:
         with self._lock:
             if self._store is None:
-                self._store = Store(self._config.data_dir / "livedub.sqlite")
+                self._store = open_store(self._config)
             return self._store
 
     def start_file(self, path: Path, mute: bool) -> None:
@@ -83,6 +84,7 @@ class SessionManager:
 
     def _start(self, make_source: Callable[[], AudioSource], live: LiveSource | None, mute: bool) -> None:
         """すぐ返る。準備と実行の様子は events で知らせる。"""
+        _ = self.store  # 用語集を読み込んでから、設定を写す
         with self._lock:
             if self._thread and self._thread.is_alive():
                 raise Busy("もう動いています")
@@ -166,6 +168,7 @@ class SessionManager:
 
     def try_llm(self) -> dict[str, Any]:
         """いまの翻訳モデルで、決まった文を訳してみる。"""
+        _ = self.store  # 用語集を読み込んでから、設定を写す
         with self._lock:
             if self._trying or (self._thread and self._thread.is_alive()):
                 raise Busy("動いている間は試せません。停止してから試してください")
@@ -197,11 +200,33 @@ class SessionManager:
                 self._trying = False
 
     def export_voice(self, session_id: int) -> Exported:
-        with self._lock:
-            if self.state != "stopped":
-                raise Busy("動いている間は書き出せません。停止してから試してください")
+        self._require_finished(session_id, "書き出せません")
         with self._export_lock:
             return export_voice(self._config, self.store, session_id)
+
+    def _require_finished(self, session_id: int, what: str) -> None:
+        with self._lock:
+            if self._session and self._session.id == session_id:
+                raise Busy(f"動いている間は{what}。停止してから試してください")
+
+    def delete_session(self, session_id: int) -> None:
+        self._require_finished(session_id, "消せません")
+        with self._export_lock:
+            history.delete(self._config, self.store, session_id)
+        if self.voice and self.voice["session"] == session_id:
+            self.voice = None
+
+    def glossary(self) -> list[dict[str, str]]:
+        return self.store.glossary()
+
+    def put_terms(self, terms: list[dict[str, str]], instead_of: str = "") -> int:
+        added = self.store.put_terms(terms, instead_of)
+        self._config.data["glossary"] = self.store.glossary()
+        return added
+
+    def delete_term(self, en: str) -> None:
+        self.store.delete_term(en)
+        self._config.data["glossary"] = self.store.glossary()
 
     def _running(self) -> Session:
         with self._lock:

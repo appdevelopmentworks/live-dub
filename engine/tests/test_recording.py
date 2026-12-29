@@ -11,7 +11,8 @@ import pytest
 
 from livedub import main as main_module
 from livedub.engines.base import TtsResult
-from livedub.recording import VoiceError, VoiceRecorder, downloads_dir, export_voice, session_dir
+from livedub.exports import ExportError, downloads_dir
+from livedub.recording import VoiceRecorder, export_voice, session_dir
 from livedub.store import Store, Utterance
 from test_api import UI, client, wait_for  # noqa: F401
 from test_runner import speech, world  # noqa: F401
@@ -71,10 +72,10 @@ def test_sentences_are_placed_at_the_time_they_were_played(saved, downloads):
 def test_the_folder_can_be_chosen(saved, downloads, tmp_path):
     config, store, make = saved
     sid = make((0, 100, 100, 1))
-    config["voice"]["export_dir"] = str(tmp_path)
+    config["export"]["dir"] = str(tmp_path)
     assert export_voice(config, store, sid).path.parent == tmp_path
-    config["voice"]["export_dir"] = str(tmp_path / "外した USB")
-    with pytest.raises(VoiceError, match="フォルダーがありません"):  # 黙って別の場所に書かない
+    config["export"]["dir"] = str(tmp_path / "外した USB")
+    with pytest.raises(ExportError, match="フォルダーがありません"):  # 黙って別の場所に書かない
         export_voice(config, store, sid)
     assert not list(downloads.iterdir())
 
@@ -111,7 +112,7 @@ def test_nothing_to_export(saved):
     broken = make((0, 100, 100, 1))
     next((session_dir(config, broken) / "tts").iterdir()).write_bytes(b"RIFF")
     for sid in (broken, make((0, 100, None, 0)), 999, None):
-        with pytest.raises(VoiceError, match="ありません"):
+        with pytest.raises(ExportError, match="ありません"):
             export_voice(config, store, sid)
 
 
@@ -120,7 +121,7 @@ def test_different_formats_are_refused(saved, downloads):
     sid = make((0, 100, 100, 1), (200, 300, 100, 1))
     first = sorted((session_dir(config, sid) / "tts").iterdir())[0]
     first.write_bytes(tone(100, 1, 2000))
-    with pytest.raises(VoiceError, match="形式"):
+    with pytest.raises(ExportError, match="形式"):
         export_voice(config, store, sid)
     assert not list(downloads.iterdir())
 

@@ -4,6 +4,7 @@ livedub-engine [--port N]             サーバーを起動する（使ったポ
 livedub-engine --source file --file X  ファイルを実時間で流し、訳して読み上げる（サーバーは起動しない）
 livedub-engine report                 セッションの遅れと内訳（M1）
 livedub-engine voice                  保存した読み上げの音声を、1本の WAV にする
+livedub-engine subtitles --format F   字幕を書き出す（srt-ja、srt-en、srt-both、md）
 livedub-engine check                  疎通確認
 livedub-engine bench asr|llm|tts|all  エンジン単体の速さを測る
 """
@@ -18,7 +19,7 @@ from pathlib import Path
 
 from .config import Config, ConfigError, load_config
 from .engines.base import EngineError
-from .recording import VoiceError
+from .exports import ExportError
 from .settings import read_saved
 
 
@@ -44,6 +45,9 @@ def build_parser() -> argparse.ArgumentParser:
     rep.add_argument("--session", type=int, help="省略時は直近")
     voice = sub.add_parser("voice", help="保存した読み上げの音声を、読み上げた時刻どおりに並べて1本の WAV にする")
     voice.add_argument("--session", type=int, help="省略時は直近")
+    text = sub.add_parser("subtitles", help="字幕を SRT か Markdown で書き出す")
+    text.add_argument("--session", type=int, help="省略時は直近")
+    text.add_argument("--format", choices=["srt-ja", "srt-en", "srt-both", "md"], default="srt-ja")
     check = sub.add_parser("check", help="GPU、faster-whisper、Ollama、AivisSpeech を確かめる")
     check.add_argument("--json", action="store_true")
     kinds = sub.add_parser("bench", help="エンジンの速さを測る").add_subparsers(dest="kind", required=True)
@@ -107,7 +111,7 @@ def run_file(config: Config, args: argparse.Namespace) -> int:
     from .playback import MutePlayer, SoundPlayer
     from .report import report
     from .sources.file import SAMPLE_RATE, FileSource, read_audio
-    from .store import Store
+    from .store import open_store
 
     if args.file is None:
         raise ConfigError("--file で音声・動画を指定してください")
@@ -130,7 +134,7 @@ def run_file(config: Config, args: argparse.Namespace) -> int:
         elif e["type"] in ("status", "error"):
             print(f"{now}  ! {e['message'] or e['engine'] + ' が戻りました'}", flush=True)
 
-    store = Store(config.data_dir / "livedub.sqlite")
+    store = open_store(config)
     player = MutePlayer(clock) if args.mute else SoundPlayer(clock, config["tts"]["output_device"])
     engines = create_engines(config)
     try:
@@ -206,10 +210,21 @@ def main(argv: list[str] | None = None) -> int:
                 store.close()
             print(f"{r.path}\n{r.sec:.1f} 秒、{r.sentences} 文" + (f"（音声がない文 {r.missing}）" if r.missing else ""))
             return 0
+        if args.command == "subtitles":
+            from .history import export_subtitles
+            from .store import Store
+
+            store = Store(config.data_dir / "livedub.sqlite")
+            try:
+                last = args.session or (store.session() or {"id": 0})["id"]
+                print(export_subtitles(config, store, last, args.format))
+            finally:
+                store.close()
+            return 0
         if args.source:
             return run_file(config, args)
         return serve(config, args.port)
-    except (ConfigError, EngineError, VoiceError) as e:
+    except (ConfigError, EngineError, ExportError) as e:
         print(f"エラー: {e}", file=sys.stderr)
         return 1
 

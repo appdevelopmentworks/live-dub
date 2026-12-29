@@ -118,8 +118,11 @@ output_device = ""                 # 空なら既定の出力
 
 [voice]
 save = false                       # 読み上げた音声を、文ごとの WAV で保存する（data/sessions/番号/tts/）。画面の「設定」で変えられる
-export_dir = ""                    # 1本の WAV の書き出し先。空ならダウンロードフォルダー。画面の「設定」で変えられる
 cut_tolerance_ms = 100             # 1本の WAV にするとき、聞こえた長さがこれより短い文は、途中で止めた文とみなして切る
+
+[export]
+dir = ""                           # WAV・字幕・用語集の書き出し先。空ならダウンロードフォルダー。画面の「設定」で変えられる
+min_cue_sec = 2.0                  # SRT の字幕を出しておく最短の秒数（次の字幕が始まるまでの間で延ばす）
 
 [duck]
 enabled = true
@@ -154,7 +157,7 @@ show_en = true
 [hotkeys]
 pause_speak = "Ctrl+Alt+J"
 
-# 用語集の例（画面で編集。ここは初回の読み込み用）
+# 用語集の例。初めて動かしたときに一度だけ SQLite に写し、そのあとは画面で編集したものを使う（ここを直しても変わらない）
 [[glossary]]
 en = "attention"
 ja = "アテンション"

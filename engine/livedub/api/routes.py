@@ -19,11 +19,12 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from .. import __version__
+from .. import __version__, history
 from ..check import run_checks, to_json
 from ..config import Config, ConfigError
 from ..engines.base import EngineError, EngineUnavailable
-from ..recording import VoiceError, downloads_dir
+from ..exports import ExportError, downloads_dir, export_dir, write
+from ..glossary import GlossaryError, parse_csv, term, to_csv
 from ..services import list_models, status
 from ..settings import EDITABLE, current
 from ..sources.live import decode
@@ -33,6 +34,13 @@ from .sessions import Busy, SessionManager
 
 # 画面の出どころ：開発時の Next.js（3000 番は他の開発と重なりやすいので 3410）と、組み込んだときの Tauri（Windows / Mac）
 UI_ORIGINS = ["http://localhost:3410", "http://tauri.localhost", "tauri://localhost"]
+
+
+class TermBody(BaseModel):
+    en: str
+    ja: str
+    note: str | None = None  # None なら、今のメモを残す
+    instead_of: str = ""  # 英語を直すときの、直す前の語
 
 
 class StartBody(BaseModel):
@@ -123,7 +131,7 @@ def create_app(config: Config, manager: SessionManager | None = None, hub: Hub |
 
     @app.get("/api/settings")
     def settings() -> dict[str, Any]:
-        return current(config) | {"downloads_dir": str(downloads_dir())}  # voice.export_dir が空のときの書き出し先
+        return current(config) | {"downloads_dir": str(downloads_dir())}  # export.dir が空のときの書き出し先
 
     @app.put("/api/settings")
     def change_settings(body: dict[str, Any]) -> dict[str, Any]:
@@ -131,7 +139,7 @@ def create_app(config: Config, manager: SessionManager | None = None, hub: Hub |
             raise HTTPException(400, f"変えられない設定です: {'、'.join(sorted(unknown))}")
         if "llm.model" in body and body["llm.model"] not in [m["name"] for m in models()]:
             raise HTTPException(400, f"使えないモデルです: {body['llm.model']}")
-        folder = body.get("voice.export_dir")
+        folder = body.get("export.dir")
         if folder and isinstance(folder, str) and not (Path(folder).is_absolute() and Path(folder).is_dir()):
             raise HTTPException(400, f"フォルダーがありません: {folder}")
         try:
@@ -162,9 +170,74 @@ def create_app(config: Config, manager: SessionManager | None = None, hub: Hub |
             r = manager.export_voice(session_id)
         except Busy as e:
             raise HTTPException(409, str(e)) from e
-        except VoiceError as e:
+        except ExportError as e:
             raise HTTPException(400, str(e)) from e
         return asdict(r) | {"path": str(r.path)}
+
+    @app.get("/api/sessions")
+    def session_list() -> list[dict[str, Any]]:
+        return history.sessions(config, manager.store)
+
+    @app.get("/api/sessions/{session_id}")
+    def session_lines(session_id: int) -> list[dict[str, Any]]:
+        try:
+            return history.lines(manager.store, session_id)
+        except ExportError as e:
+            raise HTTPException(404, str(e)) from e
+
+    @app.post("/api/sessions/{session_id}/export")
+    def export(session_id: int, format: str) -> dict[str, Any]:
+        """字幕を、書き出し先のフォルダーに作る。"""
+        try:
+            return {"path": str(history.export_subtitles(config, manager.store, session_id, format))}
+        except ExportError as e:
+            raise HTTPException(400, str(e)) from e
+
+    @app.delete("/api/sessions/{session_id}")
+    def delete_session(session_id: int) -> dict[str, Any]:
+        try:
+            return act(lambda: manager.delete_session(session_id))
+        except ExportError as e:
+            raise HTTPException(400, str(e)) from e
+
+    @app.get("/api/glossary")
+    def glossary() -> list[dict[str, str]]:
+        return manager.glossary()
+
+    @app.put("/api/glossary")
+    def put_term(body: TermBody) -> list[dict[str, str]]:
+        """1語を足すか、直す。"""
+        try:
+            new = term(body.en, body.ja, body.note)
+        except GlossaryError as e:
+            raise HTTPException(400, str(e)) from e
+        if body.note is None:
+            same = (new["en"].lower(), body.instead_of.lower())
+            new["note"] = next((t["note"] for t in manager.glossary() if t["en"].lower() in same), "")
+        manager.put_terms([new], body.instead_of)
+        return manager.glossary()
+
+    @app.delete("/api/glossary")
+    def delete_term(en: str) -> list[dict[str, str]]:
+        manager.delete_term(en)
+        return manager.glossary()
+
+    @app.post("/api/glossary/import")
+    async def import_glossary(request: Request) -> dict[str, Any]:
+        """CSV の中身をそのまま受け取る。同じ英語があれば書き換え、ほかの語は残す。"""
+        try:
+            terms, skipped = parse_csv(await request.body())
+        except GlossaryError as e:
+            raise HTTPException(400, str(e)) from e
+        added = await asyncio.to_thread(manager.put_terms, terms)
+        return {"added": added, "changed": len({t["en"].lower() for t in terms}) - added, "skipped": skipped}
+
+    @app.post("/api/glossary/export")
+    def export_glossary() -> dict[str, Any]:
+        try:
+            return {"path": str(write(export_dir(config) / "LiveDub_用語集.csv", to_csv(manager.glossary())))}
+        except ExportError as e:
+            raise HTTPException(400, str(e)) from e
 
     @app.websocket("/ws/events")
     async def events(ws: WebSocket) -> None:
