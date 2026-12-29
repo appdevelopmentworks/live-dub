@@ -1,6 +1,7 @@
 """偽物のエンジンで、音の入力から再生までを通す。時計を速く回して短い時間で終わらせる。"""
 
 import threading
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -185,4 +186,24 @@ def test_broken_stage_stops_the_session_with_an_error(world):
 def test_partial_subtitles(world):
     world.config["asr"]["partial_enabled"] = True
     rows = world.run(speech((5, 1), (3, 1)))
-    assert len(rows) == 2 and 3 <= len(world.of("partial")) <= 7
+    assert len(rows) == 2 and 3 <= len(world.of("partial")) <= 12
+
+
+@pytest.mark.parametrize("early", [True, False])
+def test_sentence_is_cut_while_still_speaking(world, early):
+    """間を空けずに話し続けても、文の終わりが見えたら 8 秒待たずに切って訳す。"""
+    world.config["asr"]["early_cut"] = early
+    world.asr.texts = ["The first one ends right here. Then the second one goes on"]
+    rows = world.run(speech((7, 1)))
+    segments = world.store.segments(world.session.id)
+    assert (segments[0]["cut_reason"] == "sentence") is early
+    assert (segments[0]["cut_ms"] < 5000) is early
+    assert all(a["audio_end_ms"] == b["audio_start_ms"] for a, b in zip(segments, segments[1:]))  # 音を落とさない
+    assert rows[0]["src_text"] == "The first one ends right here."
+
+
+def test_words_without_times_use_the_segment_times(world):
+    plain = world.asr.transcribe
+    world.asr.transcribe = lambda *a, **k: replace(plain(*a, **k), words=())
+    rows = world.run(speech((2, 1)))
+    assert [r["src_text"] for r in rows] == world.asr.texts[:1] and 1900 < rows[0]["src_end_ms"] < 2100

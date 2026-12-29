@@ -9,7 +9,7 @@ from collections.abc import Callable
 
 import numpy as np
 
-from .base import AsrResult, EngineError, LlmResult, TtsResult, TtsStyle
+from .base import AsrResult, EngineError, LlmResult, TtsResult, TtsStyle, Word
 
 Sleep = Callable[[float], None]
 
@@ -59,7 +59,11 @@ class FakeAsr(_Fake):
         if not fast:
             self.confirmed += 1
             self.prompts.append(prompt)
-        return AsrResult(text, avg_logprob=-0.2, no_speech_prob=0.01)
+        # 語は、音の長さに等しい間隔で並んでいることにする
+        parts = text.split()
+        step = len(audio) / 16000 / max(1, len(parts))
+        words = tuple(Word(w, i * step, (i + 1) * step) for i, w in enumerate(parts))
+        return AsrResult(text, avg_logprob=-0.2, no_speech_prob=0.01, words=words)
 
 
 class FakeLlm(_Fake):

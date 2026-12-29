@@ -13,6 +13,7 @@ from ..engines.base import EngineError, EngineUnavailable, TtsEngine, TtsResult,
 from ..playback import Player
 from ..store import Utterance
 from .pacing import Pacer
+from .trim import trim_silence
 
 Notify = Callable[[str, Utterance], None]  # ("start" | "end" | "skipped" | "unspoken", 文)
 
@@ -179,6 +180,7 @@ class Speaker:
             self._on_error(str(e))
             return None
         self._gate.worked()
+        sound = trim_silence(sound, self._cfg["trim_below_dbfs"], self._cfg["trim_keep_ms"])
         u.tts_end_ms, u.audio_sec = self._clock.now_ms(), sound.audio_sec
         return sound
 

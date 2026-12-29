@@ -197,7 +197,7 @@ CREATE TABLE segments (        -- 文字起こしにかけた音のかたまり
   audio_start_ms INTEGER, audio_end_ms INTEGER,   -- 音の時刻（余白を含む。セッション開始からの ms）
   speech_end_ms INTEGER,       -- 最後に声が聞こえた時刻
   cut_ms INTEGER,              -- 区切ると決めた時刻
-  cut_reason TEXT,             -- silence | max_len | flush
+  cut_reason TEXT,             -- silence | max_len | flush | sentence | clause
   asr_start_ms INTEGER, asr_end_ms INTEGER,
   text TEXT, avg_logprob REAL, no_speech_prob REAL,
   dropped INTEGER DEFAULT 0, drop_reason TEXT      -- 勝手な文と判断して捨てたか

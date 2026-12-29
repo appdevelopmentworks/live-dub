@@ -5,7 +5,7 @@ from livedub.pipeline.lag import SECTIONS, lag_sec, percentile, sections_sec, su
 
 def row(src_end=1000, step=100, **kw):
     cols = ["src_end_ms", *(b for _, _, b in SECTIONS)]
-    return {c: src_end + i * step for i, c in enumerate(cols)} | {"mode": "full", "level": 0} | kw
+    return {c: src_end + i * step for i, c in enumerate(cols)} | {"src_start_ms": src_end - 1000} | {"mode": "full", "level": 0} | kw
 
 
 def test_sections_add_up_to_lag():
@@ -27,6 +27,11 @@ def test_summary():
     assert (s["first"], s["last"]) == (pytest.approx(0.9), pytest.approx(1.8))
     assert not s["edges_overlap"] and s["lag"]["max"] == pytest.approx(1.8)
     assert s["levels"][0] == pytest.approx(40 / 81)
+
+
+def test_time_from_the_start_of_the_sentence():
+    s = summarize([row(src_start_ms=-4000), row(play_start_ms=None, mode="skipped")])
+    assert s["from_start"]["median"] == pytest.approx(5.9)
 
 
 def test_percentile():

@@ -1,9 +1,12 @@
 import json
+from types import SimpleNamespace
 
 import httpx
+import numpy as np
 import pytest
 
 from livedub.engines.base import EngineError, EngineUnavailable, TtsStyle, pick_style
+from livedub.engines.asr_faster_whisper import FasterWhisperAsr, join_words
 from livedub.engines.fake import FakeAsr, FakeLlm, FakeTts, silent_wav
 from livedub.engines.llm_ollama import OllamaLlm, choose_think
 from livedub.engines.tts_voicevox_compat import VoicevoxCompatTts, wav_seconds
@@ -130,7 +133,25 @@ def test_tts_none_keeps_engine_default(config):
 
 def test_fakes_return_fixed_results():
     asr = FakeAsr(texts=["a", "b"])
-    assert [asr.transcribe(None).text for _ in range(3)] == ["a", "b", "a"]
+    assert [asr.transcribe(np.zeros(16000, np.float32)).text for _ in range(3)] == ["a", "b", "a"]
     assert FakeLlm(text="訳").generate([]).text == "訳"
     r = FakeTts(chars_per_sec=6).synthesize("あ" * 12, 1, 2.0)
     assert r.audio_sec == pytest.approx(1.0) and wav_seconds(r.wav) == pytest.approx(1.0)
+
+
+def test_word_pieces_without_a_space_are_joined():
+    words = join_words([(" costs", 0, 1), (" $60", 1, 2), (",000", 2, 3), (" ", 3, 3), (" now.", 3, 4)])
+    assert [(w.text, w.start, w.end) for w in words] == [("costs", 0, 1), ("$60,000", 1, 3), ("now.", 3, 4)]
+
+
+def test_whisper_ignores_what_it_makes_up_after_the_last_word(config):
+    """1つの窓から2つ目以降が返っても使わない（余りから作られた「Thank you.」など）。"""
+    def part(text):
+        return SimpleNamespace(text=text, avg_logprob=-0.2, no_speech_prob=0.1,
+                               words=[SimpleNamespace(word=text, start=1.0, end=2.0)])
+
+    asr = FasterWhisperAsr(config["asr"])
+    asr._model = SimpleNamespace(transcribe=lambda audio, **k: (iter([part(" Hello."), part(" Thank you.")]), None))
+    assert asr.transcribe(np.zeros(5 * 16000, np.float32)).text == "Hello."
+    long = asr.transcribe(np.zeros(40 * 16000, np.float32))  # 30 秒を超えたら窓ごとに
+    assert long.text == "Hello. Hello." and [w.start for w in long.words] == [1.0, 31.0]

@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from typing import Any
+
+from ..engines.base import Word
 
 _END = re.compile(r"[.?!]+[\"'”’)\]]*$")
 _ELLIPSIS = re.compile(r"(\.{2,}|…)[\"'”’)\]]*$")
@@ -12,9 +15,32 @@ _DOTTED = re.compile(r"^[\"'“‘(\[]*([A-Za-z]\.)+[,;:]?$")  # U.S. / e.g. / J
 _CONJUNCTIONS = {"and", "but", "so", "because", "which"}
 
 
+def is_end(word: str, abbreviations: Collection[str]) -> bool:
+    """文末の語か。略語と「...」は文末とみなさない。"""
+    if not _END.search(word) or _ELLIPSIS.search(word):
+        return False
+    return not _DOTTED.match(word) and word.lower().lstrip("\"'“‘([") not in abbreviations
+
+
+def find_cut(words: Sequence[Word], asr: dict[str, Any], abbreviations: Collection[str]) -> tuple[float, str] | None:
+    """話している途中の文字起こしから、もう切ってよい所を探す。(先頭からの秒, 理由) を返す。
+
+    文末は、あとに大文字か数字で始まる語が続いていれば本物とみなす（途中で切れた音には、文末でなくても句点が付く）。
+    """
+    n = asr["early_cut_next_words"]
+    clause = None
+    for i in range(len(words) - n - 1, -1, -1):
+        gap = (words[i].end + words[i + 1].start) / 2
+        if is_end(words[i].text, abbreviations) and not words[i + 1].text.lstrip("\"'“‘([")[:1].islower():
+            return gap, "sentence"
+        if clause is None and words[i].text.endswith(",") and words[-1].end >= asr["clause_cut_after_sec"]:
+            clause = gap, "clause"
+    return clause
+
+
 @dataclass(frozen=True)
 class Source:
-    """文字起こしにかけた区切り1つ分の時刻。"""
+    """どの区切りの、いつの音か（1語ずつ付ける）。"""
 
     segment_id: int
     start_ms: int
@@ -50,13 +76,13 @@ class SentenceBuilder:
         times = [t for t, waiting in ((self._held_deadline, self._held), (self._short_deadline, self._short)) if waiting]
         return min(times, default=None)
 
-    def add(self, text: str, src: Source, cut_reason: str, now_ms: float) -> list[Sentence]:
+    def add(self, new: list[Token], cut_reason: str, now_ms: float) -> list[Sentence]:
+        """1つの区切りの語を足し、決まった文を返す。"""
         out: list[Sentence] = []
-        if self._held and src.start_ms - self._held[-1][1].speech_end_ms >= self._cfg["paragraph_gap_sec"] * 1000:
-            out += self._release_held(now_ms)
-        new: list[Token] = [(w, src) for w in text.split()]
         if not new:
             return out
+        if self._held and new[0][1].start_ms - self._held[-1][1].speech_end_ms >= self._cfg["paragraph_gap_sec"] * 1000:
+            out += self._release_held(now_ms)
         if self._unsure_end and self._held and new[0][0][:1].islower():
             word, s = self._held[-1]
             self._held[-1] = (_END.sub("", word), s)  # 小文字で続いたので、文は終わっていなかった
@@ -72,7 +98,9 @@ class SentenceBuilder:
                 word = _ELLIPSIS.sub("", word)  # 言いかけの「...」は、続きが来たら取る
             if word:
                 current.append((word, s))
-            if current and self._is_end(word) and not (last and unsure):
+            # 文の終わりやカンマで切ったときは、句点がなくてもそこまでを1つにする
+            ended = self._is_end(word) or (last and cut_reason in ("sentence", "clause"))
+            if current and ended and not (last and unsure):
                 out += self._confirm(current, now_ms)
                 current = []
         while len(current) > self._cfg["max_words"]:
@@ -96,9 +124,7 @@ class SentenceBuilder:
         return self._release_held(now_ms) + self._release_short()
 
     def _is_end(self, word: str) -> bool:
-        if not _END.search(word) or _ELLIPSIS.search(word):
-            return False
-        return not _DOTTED.match(word) and word.lower().lstrip("\"'“‘([") not in self._abbr
+        return is_end(word, self._abbr)
 
     def _cut_long(self, tokens: list[Token]) -> int:
         """最後のカンマの後ろか、最後の接続詞の前。なければ上限の語数。"""

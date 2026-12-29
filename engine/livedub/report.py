@@ -27,8 +27,9 @@ def report(store: Store, session_id: int | None = None) -> str:
     out += [f"  捨てた文（{x['drop_reason']}）: {x['text']}" for x in segments if x["dropped"]]
     if not s["lag"]:
         return "\n".join([*out, "読み上げた文がないので、遅れは出せません"])
-    lag = s["lag"]
+    lag, start = s["lag"], s["from_start"]
     out += [f"遅れ：中央値 {lag['median']:.2f} 秒、9割 {lag['p90']:.2f} 秒、最大 {lag['max']:.2f} 秒",
+            f"話し始めから声が出るまで：中央値 {start['median']:.2f} 秒、9割 {start['p90']:.2f} 秒、最大 {start['max']:.2f} 秒",
             f"最初の5分 {s['first']:.2f} 秒 → 最後の5分 {s['last']:.2f} 秒（差 {s['last'] - s['first']:+.2f} 秒）"
             + ("  ※10分より短いので重なりあり" if s["edges_overlap"] else ""),
             "段階：" + "、".join(f"{LEVELS[k]} {v:.0%}" for k, v in s["levels"].items()), "",

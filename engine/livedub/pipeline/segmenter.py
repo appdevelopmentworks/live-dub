@@ -19,7 +19,7 @@ class Segment:
     start_ms: int  # 余白を含む
     end_ms: int  # 余白を含む
     speech_end_ms: int  # 最後に声が聞こえた時刻。遅れはここから測る
-    cut_reason: str  # silence | max_len | flush
+    cut_reason: str  # silence | max_len | flush | sentence | clause
 
 
 @dataclass
@@ -41,6 +41,7 @@ class Segmenter:
         self._min = frames(vad["min_segment_ms"])
         self._max = frames(vad["max_segment_sec"] * 1000)
         self._search = min(frames(vad["force_cut_search_sec"] * 1000), self._max - 1)
+        self._early = frames(vad["early_cut_search_ms"])
         self._index = 0
         self._before: deque[_Frame] = deque(maxlen=self._pad + self._start)  # 話し始める前の音
         self._frames: list[_Frame] = []  # 話している区間（空なら話していない）
@@ -52,9 +53,17 @@ class Segmenter:
     def speaking(self) -> bool:
         return bool(self._frames)
 
-    def current_audio(self) -> np.ndarray:
-        """話している途中の音（途中の字幕用）。"""
-        return np.concatenate([f.audio for f in self._frames]) if self._frames else np.zeros(0, np.float32)
+    def current(self) -> tuple[int, np.ndarray]:
+        """話している途中の音と、その先頭の時刻（ms）。話しているときだけ呼ぶ。"""
+        return self._frames[0].index * FRAME_MS, np.concatenate([f.audio for f in self._frames])
+
+    def cut_at(self, ms: float, reason: str) -> list[Segment]:
+        """話している途中を、ms の近くのいちばん静かな所で切る。もう区切ったあとの時刻なら何もしない。"""
+        target = int(ms // FRAME_MS)
+        if not self._frames or not self._frames[0].index < target < self._frames[-1].index:
+            return []
+        near = [f for f in self._frames[:-1] if abs(f.index - target) <= self._early]
+        return [self._split(min(near, key=lambda f: (f.prob, abs(f.index - target))).index, reason)]
 
     def push(self, audio: np.ndarray, prob: float) -> list[Segment]:
         """512 サンプルを1つ渡す。区切れたら Segment を返す。"""
@@ -101,7 +110,10 @@ class Segmenter:
     def _force_cut(self) -> Segment:
         """最後の数秒でいちばん声らしくない枠の直後で切り、残りは次の区間として続ける。"""
         tail = self._frames[-self._search:-1]  # 1枠は残す（空にすると「続き」だと分からなくなる）
-        cut = min(tail, key=lambda f: (f.prob, -f.index)).index
+        return self._split(min(tail, key=lambda f: (f.prob, -f.index)).index, "max_len")
+
+    def _split(self, cut: int, reason: str) -> Segment:
+        """cut の枠までを区切りにし、残りは話の続きとして持ち越す。"""
         head = [f for f in self._frames if f.index <= cut]
         self._frames = [f for f in self._frames if f.index > cut]
         self._first_voice = cut + 1
@@ -109,4 +121,4 @@ class Segmenter:
         speech_end = max((f.index for f in head if f.prob >= self._threshold), default=cut)
         self._last_voice = voiced[-1] if voiced else cut
         self._continued = True
-        return self._make(head, speech_end, "max_len")
+        return self._make(head, speech_end, reason)

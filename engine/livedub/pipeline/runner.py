@@ -18,15 +18,15 @@ import numpy as np
 from ..clock import Clock
 from ..config import Config
 from ..engines import Engines
-from ..engines.base import EngineError, EngineUnavailable
+from ..engines.base import AsrResult, EngineError, EngineUnavailable
 from ..playback import Player
 from ..store import SegmentRow, Store, Utterance
 from .hallucination import drop_reason, rms_dbfs
 from .lag import lag_sec, sections_sec
 from .pacing import SUMMARY, Pacer
-from .partial import AsrInbox, PartialTimer
+from .partial import AsrInbox, Partial, PartialTimer
 from .segmenter import FRAME_SAMPLES, SAMPLE_RATE, Segment, Segmenter
-from .sentence import Sentence, SentenceBuilder, Source
+from .sentence import Sentence, SentenceBuilder, Source, Token, find_cut
 from .speak import Gate, Speaker
 from .translate import budget_chars, build_messages, clean_output
 
@@ -54,7 +54,8 @@ class Session:
         self._builder = SentenceBuilder(config["sentence"])
         self._pacer = Pacer(config["pacing"], config["tts"]["base_speed"], config["tts"]["max_speed"])
         self._inbox = AsrInbox()
-        self._texts: queue.Queue[tuple[str, SegmentRow] | None] = queue.Queue()
+        self._early_cuts: queue.Queue[tuple[float, str]] = queue.Queue()  # 文字起こしの段が見つけた、切ってよい所
+        self._texts: queue.Queue[tuple[list[Token], SegmentRow] | None] = queue.Queue()
         self._sentences: queue.Queue[Utterance | None] = queue.Queue()
         retry = config["session"]["retry_sec"]
         self._llm_gate = Gate(clock, retry, lambda ok, msg: self._status("llm", ok, msg))
@@ -149,8 +150,12 @@ class Session:
             while len(rest) >= FRAME_SAMPLES:
                 frame, rest = rest[:FRAME_SAMPLES], rest[FRAME_SAMPLES:]
                 self._cut(self._segmenter.push(frame, self._vad(frame)))
-            if cfg["partial_enabled"] and timer.due(self._segmenter.speaking, self._clock.now_ms()):
-                self._inbox.offer_partial(self._segmenter.current_audio())
+            while not self._early_cuts.empty():
+                self._cut(self._segmenter.cut_at(*self._early_cuts.get()))
+            now = self._clock.now_ms()
+            if (cfg["partial_enabled"] or cfg["early_cut"]) and timer.due(self._segmenter.speaking, now):
+                if self._inbox.offer_partial(Partial(*self._segmenter.current())):
+                    timer.done(now)
         self._cut(self._segmenter.flush())
 
     def _cut(self, segments: list[Segment]) -> None:
@@ -167,12 +172,7 @@ class Session:
         while (item := self._inbox.get()) is not None:
             kind, body = item
             if kind == "partial":
-                try:
-                    text = asr.transcribe(body, fast=True).text
-                except EngineError:
-                    continue
-                if text and not self._inbox.has_segment():
-                    self._emit({"type": "partial", "text": text})
+                self._look_ahead(body)
                 continue
             segment, row = body
             row.asr_start_ms = self._clock.now_ms()
@@ -190,7 +190,34 @@ class Session:
             self._asr_times[row.id] = row
             if not row.dropped:
                 tail = f"{tail} {row.text}"[-cfg["prompt_tail_chars"]:]
-                self._texts.put((row.text, row))
+                self._texts.put((self._tokens(result, row), row))
+
+    def _look_ahead(self, partial: Partial) -> None:
+        """話している途中の字幕を出し、もう終わっている文があれば、そこで切ってもらう。"""
+        cfg = self._config["asr"]
+        try:
+            result = self._engines.asr.transcribe(partial.audio, fast=True)
+        except EngineError:
+            return
+        if self._inbox.has_segment():
+            return  # その間に区切りが決まったので、もう古い
+        if cfg["partial_enabled"] and result.text:
+            self._emit({"type": "partial", "text": result.text})
+        if cfg["early_cut"] and (cut := find_cut(result.words, cfg, self._config["sentence"]["abbreviations"])):
+            self._early_cuts.put((partial.start_ms + cut[0] * 1000, cut[1]))
+
+    @staticmethod
+    def _tokens(result: AsrResult, row: SegmentRow) -> list[Token]:
+        """語ごとの時刻を付ける。最後の語の終わりは、語の時刻より確かな「最後に声が聞こえた時刻」にする。"""
+        words = result.words
+        if not words:  # 語の時刻を返さないエンジンでは、区切り全体の時刻を使う
+            whole = Source(row.id, row.audio_start_ms, row.speech_end_ms)
+            return [(w, whole) for w in result.text.split()]
+        out: list[Token] = []
+        for i, w in enumerate(words):
+            end = row.speech_end_ms if i == len(words) - 1 else min(row.speech_end_ms, row.audio_start_ms + w.end * 1000)
+            out.append((w.text, Source(row.id, round(row.audio_start_ms + w.start * 1000), round(end))))
+        return out
 
     # ---- 文に組み直す
 
@@ -206,9 +233,8 @@ class Session:
             if item is None:
                 self._ready(self._builder.flush(self._clock.now_ms()))
                 return
-            text, row = item
-            self._ready(self._builder.add(text, Source(row.id, row.audio_start_ms, row.speech_end_ms), row.cut_reason,
-                                          self._clock.now_ms()))
+            tokens, row = item
+            self._ready(self._builder.add(tokens, row.cut_reason, self._clock.now_ms()))
 
     def _ready(self, sentences: list[Sentence]) -> None:
         for s in sentences:

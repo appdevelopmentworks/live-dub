@@ -38,6 +38,7 @@ pad_ms = 200
 min_segment_ms = 400
 max_segment_sec = 8.0
 force_cut_search_sec = 2.0
+early_cut_search_ms = 200          # 文の終わりで切るとき、前後この範囲でいちばん静かな所を選ぶ
 
 [asr]
 engine = "faster_whisper"          # faster_whisper | simulstreaming（段階5） | mlx_whisper（段階6）
@@ -49,7 +50,10 @@ beam_size = 5
 condition_on_previous_text = false
 prompt_tail_chars = 200
 partial_enabled = true
-partial_interval_sec = 1.0
+partial_interval_sec = 0.7         # 話している途中の文字起こしの間隔（途中の字幕と、下の early_cut で使う）
+early_cut = true                   # 間がなくても、文の終わりが見えたら切って先に訳す
+early_cut_next_words = 2           # 文末のあとに、この語数が続いたら本当の文末とみなす
+clause_cut_after_sec = 5.0         # 文がこれより長く続いたら、カンマの所で切る
 drop_no_speech_prob = 0.6
 drop_avg_logprob = -1.0
 drop_min_rms_dbfs = -45.0
@@ -103,6 +107,8 @@ tempo_dynamics_scale = 1.0
 timeout_sec = 30                   # 1文の合成を待つ秒数
 prefetch = 1
 gap_ms = 120
+trim_below_dbfs = -40.0            # 合成した音の前後の、これより小さい音は無音とみなして切る
+trim_keep_ms = 30                  # 切るときに残す長さ（言い始めと言い終わりが欠けないように）
 output_device = ""                 # 空なら既定の出力
 
 [duck]

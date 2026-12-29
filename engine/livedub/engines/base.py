@@ -21,10 +21,20 @@ class EngineUnavailable(EngineError):
 
 
 @dataclass(frozen=True)
+class Word:
+    """空白で区切った1語。時刻は、渡した音の先頭からの秒。"""
+
+    text: str
+    start: float
+    end: float
+
+
+@dataclass(frozen=True)
 class AsrResult:
     text: str
     avg_logprob: float
     no_speech_prob: float
+    words: tuple[Word, ...] = ()
 
 
 @dataclass(frozen=True)

@@ -34,6 +34,13 @@ def lag_sec(row: Mapping[str, Any]) -> float | None:
     return (row["play_start_ms"] - row["src_end_ms"]) / 1000
 
 
+def from_start_sec(row: Mapping[str, Any]) -> float | None:
+    """その文を話し始めてから、日本語の声が出るまで。長い文ほど延びるので、体感のずれに近い。"""
+    if row["play_start_ms"] is None:
+        return None
+    return (row["play_start_ms"] - row["src_start_ms"]) / 1000
+
+
 def sections_sec(row: Mapping[str, Any]) -> dict[str, float] | None:
     """1文の内訳。row は文の列に、最後の区切りの cut_ms・asr_start_ms・asr_end_ms を足したもの。"""
     if any(row[c] is None for _, a, b in SECTIONS for c in (a, b)):
@@ -52,6 +59,8 @@ def summarize(rows: Sequence[Mapping[str, Any]], edge_sec: float = 300) -> dict[
         return out
     lags = [lag_sec(r) for r in spoken]
     out["lag"] = {"median": statistics.median(lags), "p90": percentile(lags, 0.9), "max": max(lags)}
+    starts = [from_start_sec(r) for r in spoken]
+    out["from_start"] = {"median": statistics.median(starts), "p90": percentile(starts, 0.9), "max": max(starts)}
     parts = [p for p in map(sections_sec, spoken) if p]
     out["sections"] = {n: {"mean": statistics.fmean(p[n] for p in parts), "p90": percentile([p[n] for p in parts], 0.9)}
                        for n, _, _ in SECTIONS} if parts else {}

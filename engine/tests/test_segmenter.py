@@ -31,7 +31,7 @@ def test_silence_cuts_with_padding(seg):
 
 def test_short_pause_does_not_cut(seg):
     assert feed(seg, [1] * 30 + [0] * 15 + [1] * 30) == []
-    assert seg.speaking and len(seg.current_audio()) == 75 * FRAME_SAMPLES
+    assert seg.speaking and len(seg.current()[1]) == 75 * FRAME_SAMPLES
 
 
 def test_clicks_and_short_sounds_are_dropped(seg):
@@ -74,3 +74,20 @@ def test_long_continuous_speech_never_exceeds_max(seg):
     out = feed(seg, rng.uniform(0.6, 1.0, 2000)) + seg.flush()
     assert max(len(s.audio) for s in out) <= 256 * FRAME_SAMPLES
     assert [f for s in out for f in frames_of(s)] == list(range(2000))  # 欠けも重なりもない
+
+
+def test_cut_at_uses_the_quietest_frame_nearby_and_keeps_the_rest(seg):
+    probs = [1.0] * 100
+    probs[52] = 0.6  # 切りたい所（50）の近く
+    probs[70] = 0.1  # 遠いので選ばない
+    assert feed(seg, probs) == []
+    out = seg.cut_at(50 * 32, "sentence")
+    assert [s.cut_reason for s in out] == ["sentence"] and frames_of(out[0]) == list(range(53))
+    assert seg.speaking and seg.current()[0] == 53 * 32
+    assert seg.cut_at(50 * 32, "sentence") == []  # もう区切ったあと
+    assert frames_of(seg.flush()[0])[0] == 53
+
+
+def test_cut_at_does_nothing_when_not_speaking(seg):
+    feed(seg, [0] * 100)
+    assert seg.cut_at(50 * 32, "sentence") == []
