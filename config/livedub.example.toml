@@ -38,7 +38,7 @@ pad_ms = 200
 min_segment_ms = 400
 max_segment_sec = 8.0
 force_cut_search_sec = 2.0
-early_cut_search_ms = 200          # 文の終わりで切るとき、前後この範囲でいちばん静かな所を選ぶ
+early_cut_search_ms = 200          # 文の終わりで切るとき、まず前後この範囲で、声が途切れた所を探す
 
 [asr]
 engine = "faster_whisper"          # faster_whisper | simulstreaming（段階5） | mlx_whisper（段階6）
