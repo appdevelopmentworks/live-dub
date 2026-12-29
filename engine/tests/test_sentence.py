@@ -118,17 +118,17 @@ def words(text, sec=0.3):
 
 
 @pytest.mark.parametrize("text, expected", [
-    ("This one is done. Then we go", (4 * 0.3, "sentence")),
-    ("One is done. Two is done. Then we", (6 * 0.3, "sentence")),  # いちばん後ろの文末
+    ("This one is done. Then we go", (4 * 0.3, 5 * 0.3, "sentence")),
+    ("One is done. Two is done. Then we", (6 * 0.3, 7 * 0.3, "sentence")),  # いちばん後ろの文末
     ("This one is done. Then", None),  # あとに続く語がまだ足りない
     ("This one is done. then we go", None),  # 小文字で続くなら、文末ではない
     ("We met Dr. Smith today and", None),
     ("It was short, so we go", None),  # まだ短いので、カンマでは切らない
-    ("a " * 14 + "and then it stops, so we go", (18 * 0.3, "clause")),
+    ("a " * 14 + "and then it stops, so we go", (18 * 0.3, 19 * 0.3, "clause")),
 ])
 def test_find_cut(config, text, expected):
     got = find_cut(words(text), config["asr"], config["sentence"]["abbreviations"])
-    assert got == (None if expected is None else (pytest.approx(expected[0]), expected[1]))
+    assert got == (None if expected is None else (*map(pytest.approx, expected[:2]), expected[2]))
 
 
 def test_early_cut_ends_the_sentence_even_without_a_period(b):

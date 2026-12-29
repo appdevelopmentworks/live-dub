@@ -22,8 +22,9 @@ def is_end(word: str, abbreviations: Collection[str]) -> bool:
     return not _DOTTED.match(word) and word.lower().lstrip("\"'“‘([") not in abbreviations
 
 
-def find_cut(words: Sequence[Word], asr: dict[str, Any], abbreviations: Collection[str]) -> tuple[float, str] | None:
-    """話している途中の文字起こしから、もう切ってよい所を探す。(先頭からの秒, 理由) を返す。
+def find_cut(words: Sequence[Word], asr: dict[str, Any], abbreviations: Collection[str],
+             ) -> tuple[float, float, str] | None:
+    """話している途中の文字起こしから、もう切ってよい所を探す。(ねらう秒, 次の語が終わる秒, 理由) を返す。
 
     文末は、あとに大文字か数字で始まる語が続いていれば本物とみなす（途中で切れた音には、文末でなくても句点が付く）。
     """
@@ -32,9 +33,9 @@ def find_cut(words: Sequence[Word], asr: dict[str, Any], abbreviations: Collecti
     for i in range(len(words) - n - 1, -1, -1):
         gap = (words[i].end + words[i + 1].start) / 2
         if is_end(words[i].text, abbreviations) and not words[i + 1].text.lstrip("\"'“‘([")[:1].islower():
-            return gap, "sentence"
+            return gap, words[i + 1].end, "sentence"
         if clause is None and words[i].text.endswith(",") and words[-1].end >= asr["clause_cut_after_sec"]:
-            clause = gap, "clause"
+            clause = gap, words[i + 1].end, "clause"
     return clause
 
 

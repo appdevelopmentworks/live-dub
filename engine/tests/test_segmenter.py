@@ -78,16 +78,33 @@ def test_long_continuous_speech_never_exceeds_max(seg):
 
 def test_cut_at_uses_the_quietest_frame_nearby_and_keeps_the_rest(seg):
     probs = [1.0] * 100
-    probs[52] = 0.6  # 切りたい所（50）の近く
-    probs[70] = 0.1  # 遠いので選ばない
+    probs[52] = 0.3  # 切りたい所（50）の近く
+    probs[60] = 0.1  # もっと静かだが、近くに途切れがあるので選ばない
     assert feed(seg, probs) == []
-    out = seg.cut_at(50 * 32, "sentence")
+    out = seg.cut_at(50 * 32, 65 * 32, "sentence")
     assert [s.cut_reason for s in out] == ["sentence"] and frames_of(out[0]) == list(range(53))
     assert seg.speaking and seg.current()[0] == 53 * 32
-    assert seg.cut_at(50 * 32, "sentence") == []  # もう区切ったあと
+    assert seg.cut_at(50 * 32, 65 * 32, "sentence") == []  # もう区切ったあと
     assert frames_of(seg.flush()[0])[0] == 53
+
+
+def test_cut_at_looks_further_when_the_word_time_was_too_early(seg):
+    """「2025.」のような数字は、語の終わりの時刻が実際より 0.3〜0.5 秒早い。"""
+    probs = [1.0] * 100
+    probs[60] = 0.3
+    feed(seg, probs)
+    assert frames_of(seg.cut_at(50 * 32, 65 * 32, "sentence")[0]) == list(range(61))
+
+
+def test_cut_at_never_cuts_through_a_voice(seg):
+    """声の途中で切ると「2025」が「2020」になる。途切れがなければ切らずに待つ。"""
+    probs = [1.0] * 100
+    probs[80] = 0.1  # 次の語の終わり（65）より後
+    feed(seg, probs)
+    assert seg.cut_at(50 * 32, 65 * 32, "sentence") == []
+    assert seg.current()[0] == 0
 
 
 def test_cut_at_does_nothing_when_not_speaking(seg):
     feed(seg, [0] * 100)
-    assert seg.cut_at(50 * 32, "sentence") == []
+    assert seg.cut_at(50 * 32, 65 * 32, "sentence") == []

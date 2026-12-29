@@ -54,7 +54,7 @@ class Session:
         self._builder = SentenceBuilder(config["sentence"])
         self._pacer = Pacer(config["pacing"], config["tts"]["base_speed"], config["tts"]["max_speed"])
         self._inbox = AsrInbox()
-        self._early_cuts: queue.Queue[tuple[float, str]] = queue.Queue()  # 文字起こしの段が見つけた、切ってよい所
+        self._early_cuts: queue.Queue[tuple[float, float, str]] = queue.Queue()  # 文字起こしの段が見つけた、切ってよい所
         self._texts: queue.Queue[tuple[list[Token], SegmentRow] | None] = queue.Queue()
         self._sentences: queue.Queue[Utterance | None] = queue.Queue()
         retry = config["session"]["retry_sec"]
@@ -204,7 +204,8 @@ class Session:
         if cfg["partial_enabled"] and result.text:
             self._emit({"type": "partial", "text": result.text})
         if cfg["early_cut"] and (cut := find_cut(result.words, cfg, self._config["sentence"]["abbreviations"])):
-            self._early_cuts.put((partial.start_ms + cut[0] * 1000, cut[1]))
+            target, latest, reason = cut
+            self._early_cuts.put((partial.start_ms + target * 1000, partial.start_ms + latest * 1000, reason))
 
     @staticmethod
     def _tokens(result: AsrResult, row: SegmentRow) -> list[Token]:

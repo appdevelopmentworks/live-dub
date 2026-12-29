@@ -191,10 +191,10 @@ def test_partial_subtitles(world):
 
 @pytest.mark.parametrize("early", [True, False])
 def test_sentence_is_cut_while_still_speaking(world, early):
-    """間を空けずに話し続けても、文の終わりが見えたら 8 秒待たずに切って訳す。"""
+    """0.1 秒ずつしか途切れなくても、文の終わりが見えたら 8 秒待たずに切って訳す。"""
     world.config["asr"]["early_cut"] = early
     world.asr.texts = ["The first one ends right here. Then the second one goes on"]
-    rows = world.run(speech((7, 1)))
+    rows = world.run(speech(*[(0.4, 0.1)] * 13, (0.5, 1)))
     segments = world.store.segments(world.session.id)
     assert (segments[0]["cut_reason"] == "sentence") is early
     assert (segments[0]["cut_ms"] < 5000) is early

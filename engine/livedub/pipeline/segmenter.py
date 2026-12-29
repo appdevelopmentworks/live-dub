@@ -57,12 +57,20 @@ class Segmenter:
         """話している途中の音と、その先頭の時刻（ms）。話しているときだけ呼ぶ。"""
         return self._frames[0].index * FRAME_MS, np.concatenate([f.audio for f in self._frames])
 
-    def cut_at(self, ms: float, reason: str) -> list[Segment]:
-        """話している途中を、ms の近くのいちばん静かな所で切る。もう区切ったあとの時刻なら何もしない。"""
-        target = int(ms // FRAME_MS)
+    def cut_at(self, ms: float, latest_ms: float, reason: str) -> list[Segment]:
+        """話している途中を、ms の近くの声が途切れた所で切る。もう区切ったあとの時刻なら何もしない。
+
+        数字の語は終わりの時刻が早めに出るので、近くに途切れがなければ latest_ms まで探す。
+        それでもなければ切らない（声の途中で切ると「2025」が「2020」になる）。
+        """
+        target, latest = int(ms // FRAME_MS), int(latest_ms // FRAME_MS)
         if not self._frames or not self._frames[0].index < target < self._frames[-1].index:
             return []
-        near = [f for f in self._frames[:-1] if abs(f.index - target) <= self._early]
+        quiet = [f for f in self._frames[:-1] if f.prob < self._threshold]
+        near = [f for f in quiet if abs(f.index - target) <= self._early]
+        near = near or [f for f in quiet if target < f.index <= latest]
+        if not near:
+            return []
         return [self._split(min(near, key=lambda f: (f.prob, abs(f.index - target))).index, reason)]
 
     def push(self, audio: np.ndarray, prob: float) -> list[Segment]:
