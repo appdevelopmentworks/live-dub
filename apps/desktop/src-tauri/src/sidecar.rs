@@ -33,6 +33,13 @@ impl Default for Sidecar {
 }
 
 impl Sidecar {
+    pub fn port(&self) -> Option<u16> {
+        match *self.state.lock().unwrap() {
+            EngineState::Ready { port } => Some(port),
+            _ => None,
+        }
+    }
+
     pub fn stop(&self) {
         // ProcessTree を捨てると、中のプロセスが全部終わる
         self.tree.lock().unwrap().take();

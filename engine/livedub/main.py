@@ -85,7 +85,9 @@ def serve(config: Config, port: int) -> int:
     sock.bind((config["server"]["host"], port))
     sock.listen()  # PORT= を見た相手がすぐつないでも断られないように、先に受け付けを始める
     print(f"PORT={sock.getsockname()[1]}", flush=True)
-    uvicorn.Server(uvicorn.Config(create_app(config), log_config=log_config())).run(sockets=[sock])
+    # 音を送ってくる Rust は受信をしないので、生存確認（ping）に答えず 40 秒で切られてしまう。
+    # 相手は同じ PC の中だけで、落ちれば接続も切れるので、生存確認は要らない
+    uvicorn.Server(uvicorn.Config(create_app(config), log_config=log_config(), ws_ping_interval=None)).run(sockets=[sock])
     return 0
 
 

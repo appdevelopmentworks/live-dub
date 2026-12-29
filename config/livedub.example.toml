@@ -26,6 +26,8 @@ target_process = ""                # 最後に選んだアプリの実行ファ�
 sample_rate = 16000                # engine に送る形式（16kHz・モノラル・float32）
 frame_ms = 20
 stall_after_sec = 5                # 音のパケットが来なくなったらつなぎ直す
+silent_after_sec = 10              # 完全な無音がこれだけ続いたら「音が出ていません」と画面に出す
+resync_ms = 60                     # 録った時刻と音の長さがこれ以上ずれたら、無音を足すか捨てて合わせる
 
 [vad]
 engine = "silero"

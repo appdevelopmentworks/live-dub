@@ -54,7 +54,7 @@ export type EngineEvent =
   | { type: "translation"; id: number; text: string; mode: "full" | "summary" | "untranslated"; message?: string }
   | { type: "speaking"; event: "start" | "end" | "skipped" | "unspoken"; id: number; speed: number | null }
   | { type: "lag"; median_sec: number; backlog_sec: number; sections: Record<string, number> }
-  | { type: "status"; engine: "llm" | "tts"; ok: boolean; message: string }
+  | { type: "status"; engine: "llm" | "tts" | "capture"; ok: boolean; message: string }
   | { type: "error"; message: string };
 
 /** 切れたら1秒ごとにつなぎ直す。戻り値を呼ぶとやめる。 */

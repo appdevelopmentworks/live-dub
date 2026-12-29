@@ -2,6 +2,7 @@
 //!
 //!     cargo run --example capture_probe -- chrome.exe            # 選んだアプリの音だけ
 //!     cargo run --example capture_probe -- chrome.exe --exclude  # 選んだアプリ以外の全部
+//!     cargo run --example capture_probe -- 12345                 # PID で指定
 
 #[cfg(not(windows))]
 fn main() {
@@ -49,7 +50,7 @@ mod probe {
         let args: Vec<String> = std::env::args().skip(1).collect();
         let exclude = args.iter().any(|a| a == "--exclude");
         let name = args.iter().find(|a| !a.starts_with("--")).ok_or("アプリ名を指定してください（例 chrome.exe）")?;
-        let pids = main_processes(name);
+        let pids = name.parse().map_or_else(|_| main_processes(name), |pid| vec![pid]);
         let pid = *pids.first().ok_or(format!("{name} は動いていません"))?;
         if pids.len() > 1 {
             println!("{name} が複数動いています {pids:?}。{pid} を使います");

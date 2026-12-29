@@ -16,7 +16,7 @@ export type View = {
   lagSec: number | null;
   backlogSec: number | null;
   speed: number | null;
-  down: Partial<Record<"llm" | "tts", string>>;
+  down: Partial<Record<"llm" | "tts" | "capture", string>>;
   error: string;
 };
 

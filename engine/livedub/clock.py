@@ -16,7 +16,11 @@ class Clock:
         self._zero = time.perf_counter()
 
     def now_ms(self) -> float:
-        return (time.perf_counter() - self._zero) * 1000 * self._scale
+        return self.at_ms(time.perf_counter())
+
+    def at_ms(self, perf_sec: float) -> float:
+        """time.perf_counter() の値を、この時計の時刻に直す。"""
+        return (perf_sec - self._zero) * 1000 * self._scale
 
     def real(self, seconds: float) -> float:
         """この時計での秒数を、実際に待つ秒数に直す。"""

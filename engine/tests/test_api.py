@@ -1,3 +1,5 @@
+import json
+import os
 import time
 
 import numpy as np
@@ -11,6 +13,7 @@ from livedub.api.routes import create_app
 from livedub.api.sessions import SessionManager
 from livedub.engines import Engines
 from livedub.engines.fake import FakeAsr, FakeLlm, FakeTts
+from livedub.sources.live import HEADER
 
 UI = {"origin": "http://localhost:3410"}
 
@@ -79,3 +82,52 @@ def test_engine_failure_is_reported_and_state_returns(client, monkeypatch):
         wait_for(ws, lambda e: e.get("state") == "stopped")
     time.sleep(0.05)
     assert client.post("/api/session/stop").status_code == 409
+
+
+def send_sound(ws, start_us, seconds, value):
+    for i in range(round(seconds / 0.02)):
+        t = start_us + i * 20000
+        ws.send_bytes(np.array([(t, 1.0)], HEADER).tobytes() + np.full(320, value, "<f4").tobytes())
+
+
+def test_live_session(client):
+    with client.websocket_connect("ws://127.0.0.1/ws/events", headers=UI) as ui:
+        assert client.post("/api/session/start", json={"source": "process_include", "name": "chrome.exe", "mute": True}).status_code == 200
+        with client.websocket_connect("ws://127.0.0.1/ws/audio") as rust:
+            # 読み上げの音を出すのはこのプロセスなので、除いてもらう番号もこれでないといけない
+            assert rust.receive_json() == {"frame_ms": 20, "stall_after_sec": 5, "engine_pid": os.getpid()}
+            rust.send_json({"type": "clock"})
+            clock_us = rust.receive_json()["clock_us"]
+            assert abs(clock_us - time.perf_counter_ns() // 1000) < 1_000_000
+            wait_for(ui, lambda e: e.get("state") == "running")
+            time.sleep(0.05)
+            now = time.perf_counter_ns() // 1000
+            send_sound(rust, now, 1, 0.1)
+            send_sound(rust, now + 1_000_000, 1, 0.0)
+            assert wait_for(ui, lambda e: e["type"] == "source")["text"] == "This is a full test sentence."
+            rust.send_text(json.dumps({"type": "end", "message": "取り込み元のアプリが終わりました"}))
+            seen = []
+            wait_for(ui, lambda e: seen.append(e) or (e.get("state") == "stopped" and "id" not in e))
+            assert [e["message"] for e in seen if e["type"] == "error"] == ["取り込み元のアプリが終わりました"]
+            # アプリが終わっても、残りの文は最後まで読む
+            assert [e["event"] for e in seen if e["type"] == "speaking"] == ["start", "end"]
+
+
+def test_stopping_closes_the_audio_connection(client):
+    client.post("/api/session/start", json={"source": "process_exclude", "name": "全部", "mute": True})
+    with client.websocket_connect("ws://127.0.0.1/ws/audio") as rust:
+        rust.receive_json()
+        client.post("/api/session/stop")
+        for _ in range(200):
+            time.sleep(0.01)
+            send_sound(rust, 0, 0.02, 0.0)
+        with pytest.raises(WebSocketDisconnect):
+            rust.receive_json()
+
+
+def test_audio_is_refused_without_a_live_session_or_from_a_browser(client):
+    with pytest.raises(WebSocketDisconnect), client.websocket_connect("ws://127.0.0.1/ws/audio") as ws:
+        ws.receive_json()
+    client.post("/api/session/start", json={"source": "process_include", "name": "x", "mute": True})
+    with pytest.raises(WebSocketDisconnect), client.websocket_connect("ws://127.0.0.1/ws/audio", headers=UI) as ws:
+        ws.receive_json()

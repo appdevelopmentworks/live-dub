@@ -2,10 +2,13 @@
 
 import Link from "next/link";
 import { type FormEvent, useEffect, useReducer, useRef, useState } from "react";
+import { type AudioApp, type Choice, appLabel, audioApps, startCapture } from "../lib/capture";
 import { type EngineState, post, watchEngine, watchEvents } from "../lib/engine";
 import { EMPTY, reduce } from "../lib/subtitles";
 
 const FILE_KEY = "livedub.file";
+const CHOICE_KEY = "livedub.source";
+const APPS_INTERVAL_MS = 3000;
 
 function clock(ms: number): string {
   const s = Math.max(0, Math.floor(ms / 1000));
@@ -16,13 +19,32 @@ export default function MainPage() {
   const [engine, setEngine] = useState<EngineState>({ status: "starting" });
   const [view, dispatch] = useReducer(reduce, EMPTY);
   const [file, setFile] = useState("");
+  const [choice, setChoice] = useState<Choice | "">("");
+  const [apps, setApps] = useState<AudioApp[]>([]);
   const [paused, setPaused] = useState(false);
   const [failure, setFailure] = useState("");
   const [follow, setFollow] = useState(true);
   const list = useRef<HTMLDivElement>(null);
   const port = engine.status === "ready" ? engine.port : null;
 
-  useEffect(() => setFile(localStorage.getItem(FILE_KEY) ?? ""), []);
+  const idle = view.session === "stopped";
+
+  useEffect(() => {
+    setFile(localStorage.getItem(FILE_KEY) ?? "");
+    setChoice((localStorage.getItem(CHOICE_KEY) ?? "") as Choice | "");
+  }, []);
+  useEffect(() => {
+    if (port === null || !idle) return;
+    let active = true;
+    const refresh = () =>
+      audioApps().then((a) => active && setApps(a), (e: unknown) => active && setFailure(String(e)));
+    void refresh();
+    const timer = setInterval(refresh, APPS_INTERVAL_MS);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [port, idle]);
   useEffect(() => watchEngine(setEngine), []);
   useEffect(() => (port === null ? undefined : watchEvents(port, dispatch)), [port]);
   useEffect(() => {
@@ -32,31 +54,35 @@ export default function MainPage() {
     if (follow && list.current) list.current.scrollTop = list.current.scrollHeight;
   }, [view.lines, view.partial, follow]);
 
-  const send = async (path: string, body?: unknown): Promise<boolean> => {
+  const run = async (action: (port: number) => Promise<void>): Promise<boolean> => {
     if (port === null) return false;
     setFailure("");
     try {
-      await post(port, path, body);
+      await action(port);
       return true;
     } catch (e) {
       setFailure(e instanceof Error ? e.message : String(e));
       return false;
     }
   };
+  const send = (path: string, body?: unknown) => run((p) => post(p, path, body));
+  // 同じアプリが2つ動いているときは、音を出しているほう（一覧は音を出している順）
+  const app = apps.find((a) => choice === `app:${a.exe}`) ?? null;
+  const ready = choice === "all" || (choice === "file" ? file.trim() !== "" : app !== null);
   const start = (e: FormEvent) => {
     e.preventDefault();
+    localStorage.setItem(CHOICE_KEY, choice);
     localStorage.setItem(FILE_KEY, file);
     setFollow(true);
-    void send("session/start", { file });
+    void (choice === "file" ? send("session/start", { source: "file", file }) : run((p) => startCapture(p, app)));
   };
   const togglePause = async () => {
     if (await send(paused ? "speak/resume" : "speak/pause")) setPaused(!paused);
   };
 
-  const idle = view.session === "stopped";
   const lagLevel = view.lagSec === null ? "" : view.lagSec > 8 ? "fail" : view.lagSec > 4 ? "warn" : "ok";
   const problems = [
-    engine.status === "stopped" ? engine.message : "", failure, view.error, view.down.llm ?? "", view.down.tts ?? "",
+    engine.status === "stopped" ? engine.message : "", failure, view.error, view.down.capture ?? "", view.down.llm ?? "", view.down.tts ?? "",
   ].filter(Boolean);
 
   return (
@@ -67,12 +93,26 @@ export default function MainPage() {
       </header>
       <form className="controls" onSubmit={start}>
         <label>
+          <span>取り込み元</span>
+          <select value={choice} onChange={(e) => setChoice(e.target.value as Choice)} disabled={!idle}>
+            <option value="" disabled>選んでください</option>
+            {choice.startsWith("app:") && !app && (
+              <option value={choice}>{choice.slice(4)}（まだ音を出していません）</option>
+            )}
+            {apps.filter((a, i) => apps.findIndex((b) => b.exe === a.exe) === i).map((a) => (
+              <option key={a.pid} value={`app:${a.exe}`}>{appLabel(a)}</option>
+            ))}
+            <option value="all">LiveDub 以外の全部の音</option>
+            <option value="file">ファイルを開く…</option>
+          </select>
+        </label>
+        {choice === "file" && <label>
           <span>音声・動画ファイルの場所</span>
           <input value={file} onChange={(e) => setFile(e.target.value)} disabled={!idle} spellCheck={false}
             placeholder="C:\Dev\live-dub\samples\lecture01.wav" />
-        </label>
+        </label>}
         {idle ? (
-          <button type="submit" className="primary" disabled={port === null || !file.trim()}>開始</button>
+          <button type="submit" className="primary" disabled={port === null || !ready}>開始</button>
         ) : (
           <button type="button" onClick={() => void send("session/stop")}>停止</button>
         )}
@@ -93,7 +133,7 @@ export default function MainPage() {
           setFollow(el.scrollHeight - el.scrollTop - el.clientHeight < 40);
         }}>
         {view.lines.length === 0 && !view.partial && (
-          <p className="empty">{view.session === "preparing" ? "モデルを準備しています。はじめは30秒ほどかかります" : "開始すると、ここに字幕が出ます"}</p>
+          <p className="empty">{view.session === "preparing" ? "モデルを準備しています。はじめは30秒ほどかかります" : "動画を再生すると、そのアプリが「取り込み元」に出ます。選んで「開始」を押してください"}</p>
         )}
         {view.lines.map((l) => (
           <article key={l.id} className={l.speaking ? "line speaking" : "line"}>

@@ -12,9 +12,10 @@ from ..clock import Clock
 from ..config import Config
 from ..engines import Engines, create_engines
 from ..engines.base import EngineError
-from ..pipeline.runner import Session
+from ..pipeline.runner import AudioSource, Session
 from ..playback import MutePlayer, Player, SoundPlayer
 from ..sources.file import FileSource, read_audio
+from ..sources.live import LiveSource
 from ..store import Store
 
 log = logging.getLogger(__name__)
@@ -41,6 +42,7 @@ class SessionManager:
         self._session: Session | None = None
         self._thread: threading.Thread | None = None
         self._stopping = False
+        self.live: LiveSource | None = None  # アプリの音を待っている、または受け取っている入力
         self.state = "stopped"  # stopped | preparing | running
         self.gpu_lock = threading.Lock()  # 疎通確認とモデルの読み込みを重ねない
 
@@ -52,19 +54,30 @@ class SessionManager:
             return self._store
 
     def start_file(self, path: Path, mute: bool) -> None:
+        self._start(lambda: FileSource(read_audio(path), path.name, self._config["capture"]["frame_ms"]), None, mute)
+
+    def start_live(self, kind: str, name: str, mute: bool) -> None:
+        """アプリの音を使う。このあと /ws/audio に音が届く。"""
+        def notify(ok: bool, message: str) -> None:
+            self._emit({"type": "status", "engine": "capture", "ok": ok, "message": message})
+        live = LiveSource(kind, name, self._config["capture"], notify)
+        self._start(lambda: live, live, mute)
+
+    def _start(self, make_source: Callable[[], AudioSource], live: LiveSource | None, mute: bool) -> None:
         """すぐ返る。準備と実行の様子は events で知らせる。"""
         with self._lock:
             if self._thread and self._thread.is_alive():
                 raise Busy("もう動いています")
-            self.state, self._stopping, self._session = "preparing", False, None
-            self._thread = threading.Thread(target=self._run, args=(path, mute), daemon=True)
+            self.state, self._stopping, self._session, self.live = "preparing", False, None, live
+            self._thread = threading.Thread(target=self._run, args=(make_source, mute), daemon=True)
             self._thread.start()
 
-    def _run(self, path: Path, mute: bool) -> None:
+    def _run(self, make_source: Callable[[], AudioSource], mute: bool) -> None:
         player: Player | None = None
+        source: AudioSource | None = None
         try:
             self._emit({"type": "session", "state": "preparing"})
-            source = FileSource(read_audio(path), path.name, self._config["capture"]["frame_ms"])
+            source = make_source()
             clock = Clock()
             player = MutePlayer(clock) if mute else SoundPlayer(clock, self._config["tts"]["output_device"])
             self._engines = self._engines or self._make_engines(self._config)
@@ -82,10 +95,12 @@ class SessionManager:
             log.exception("セッションが落ちました")
             self._emit({"type": "error", "message": f"処理が止まりました: {e}"})
         finally:
+            if source:
+                source.stop()  # アプリの音を送ってきている接続も、これで切れる
             if player:
                 player.close()
             with self._lock:
-                self._session, self.state = None, "stopped"
+                self._session, self.state, self.live = None, "stopped", None
             self._emit({"type": "session", "state": "stopped"})
 
     def _running(self) -> Session:

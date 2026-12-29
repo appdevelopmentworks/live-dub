@@ -43,7 +43,7 @@ flowchart LR
 ### 1.2 なぜ再生を engine に置くか
 
 - 読み上げの順番待ち・速さの調整・遅れの計測を1か所で扱うため。
-- engine は Tauri の子プロセスなので、「LiveDub 以外の全部の音」を拾う方式でも、LiveDub のプロセスツリーを除けば読み上げの音は入らない。**engine を Tauri の子プロセスとして起動することは必須**（別に起動した engine の音は除けない）。
+- 音を出すプロセスが engine の1つだけになり、「LiveDub 以外の全部の音」を拾う方式でも、そのプロセスを除けば読み上げの音は入らない。engine は自分のプロセス番号を `/ws/audio` で Rust に伝える。**LiveDub 本体（Tauri）の番号を除いても、engine の音は除けない**（docs/engines.md C6）。
 
 ## 2. フォルダ構成
 
@@ -61,7 +61,7 @@ live-dub/
 │  │     │  ├─ main.rs
 │  │     │  ├─ sidecar.rs        # engine の起動・監視・終了
 │  │     │  ├─ capture/
-│  │     │  │  ├─ mod.rs         # Capture トレイト
+│  │     │  │  ├─ mod.rs         # 録音の共通部分、engine へ送る処理
 │  │     │  │  ├─ win_process.rs # プロセスループバック（include / exclude）
 │  │     │  │  └─ resample.rs    # 48kHz → 16kHz、ステレオ → モノラル
 │  │     │  ├─ sessions.rs       # 音を出しているアプリの一覧（IAudioSessionManager2）
@@ -129,14 +129,19 @@ live-dub/
 ### 4.1 音（Rust → engine）
 
 - WebSocket `ws://127.0.0.1:{port}/ws/audio`、バイナリ。
-- 1つのメッセージ＝ 20ms 分（320 サンプル）の 16kHz・モノラル・float32 リトルエンディアン。先頭に 8 バイトの取り込み時刻（Rust の単調時計のマイクロ秒、u64）。
-- 取り込み時刻は engine の時計と揃えるため、開始時に `/api/clock`（engine の単調時計を返す）を3回叩いて差を求め、以降は Rust 側の時刻を engine の時計に直してから送る。
+- 始め方：画面が engine の `POST /api/session/start` を呼び、続けて Tauri のコマンド `capture_start` を呼ぶ。Rust が `/ws/audio` につなぎ、録音を始める。engine がセッションを止めると接続が切れ、Rust も録音をやめる。
+- つなぐと、まず engine が設定を送る：`{"frame_ms":20,"stall_after_sec":5,"engine_pid":1234}`。
+- 時計合わせ：Rust が `{"type":"clock"}` を3回送り、engine が単調時計（`{"clock_us":…}`）を返す。往復がいちばん短かった回で差を求め、以降は Rust 側の時刻を engine の時計に直してから送る。
+- 音：1つのメッセージ＝ 20ms 分（320 サンプル）の 16kHz・モノラル・float32。先頭に、録った時刻（engine の時計のマイクロ秒、u64）と、元の音を下げている倍率（f32。段階3までは 1.0）。すべてリトルエンディアン。録った時刻は、WASAPI が音に付けた時刻を使う。
+- 録れなくなったら `{"type":"error","message":…}`、取り込み元のアプリが終わったら `{"type":"end","message":…}` を送る。
+- engine は、録った時刻と届いた音の長さが `resync_ms`（60ms）以上ずれたら、無音を足すか余りを捨てて合わせる（長く流しても、遅れの数字がずれないように）。
+- `Origin` の付いた接続（ブラウザ）は拒否する。Rust は受信をしないので、WebSocket の生存確認（ping）は切ってある（付けたままだと 40 秒で切られる）。
 
 ### 4.2 ダッキング（engine → Rust）
 
 - engine の WebSocket `/ws/control` で、再生の開始・終了を `{"type":"tts_start","utt":123}` / `{"type":"tts_end","utt":123}` として Rust に送る。
 - Rust の `duck.rs` は、開始で `fade_ms` かけて `duck_level` まで下げ、最後の終了から `release_ms` たったら戻す。
-- 下げている間、Rust は取り込んだ音に `1 / duck_level` を掛けて戻してから送る（`docs/pipeline.md` §7）。今どれだけ下げているかを音のメッセージにも付ける（ヘッダーの 9 バイト目以降に f32 で現在の倍率）。
+- 下げている間、Rust は取り込んだ音に `1 / duck_level` を掛けて戻してから送る（`docs/pipeline.md` §7）。
 
 ### 4.3 画面向け（engine → ui）
 
@@ -238,7 +243,7 @@ CREATE TABLE ratings (         -- 訳の評価（measurement.md）
 
 ## 7. Mac への持ち出し（段階6の前提）
 
-- 取り込み：ScreenCaptureKit の音声取り込み（アプリ単位で選べる）を Rust から使う。`capture/mac_sck.rs` を足すだけで済むよう、`Capture` トレイトを最初から用意しておく。
+- 取り込み：ScreenCaptureKit の音声取り込み（アプリ単位で選べる）を Rust から使う。`capture/mac_sck.rs` を足すだけで済むよう、OS ごとの録音は `record` という同じ形の関数にしてある。
 - 文字起こし：faster-whisper は Mac で GPU が効かないので、`asr_mlx_whisper.py` を足す。
 - 翻訳：24GB では muse-glimmer-1.5（19GB）と他を同時に載せるのは厳しい見込み。軽いモデルを設定で選ぶ。
 - 読み上げ：AivisSpeech は Mac 版がある。再生と音量操作は Mac 用を別に作る（ダッキングは最初は無しでもよい）。

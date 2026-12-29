@@ -16,13 +16,15 @@
 - 対象のプロセスが音を出していないときは無音が届く。
 - Rust の `wasapi` クレート（0.29.0、2026-12-28）に、単一アプリの音を録る例 `record_application` がある。
 - **C1（解決、2026-12-29）：** `AudioClient::new_application_loopback_client(pid, include_tree).join()`。`include_tree` が `true` で include、`false` で exclude。1kHz の音で確かめ、include では拾え、exclude では完全に無音になった（`examples/capture_probe.rs`）。COM の初期化は `windows_core::init_mta()`（`wasapi::initialize_mta` は 0.29.0 で非推奨）。
+- **C3（解決、2026-12-29）：** Chrome と Edge は、親プロセスの指定（include）で拾える（音は AudioService という子プロセスが出している）。コピー防止（DRM）つきの動画で拾えるかは未確認（C7）。
+- **C6（解決、2026-12-29）：** 「プロセスとその子孫」は、親子の番号がつながっていても途中で切れることがある。`livedub-desktop` → `uv` → `livedub-engine.exe`（uv が作る中継役）→ `python` の並びで、音を出すのは最後の python。中継役から上を指定すると、include では無音、exclude では読み上げの音が**入ってしまった**。python 自身を指定すれば、exclude で完全に無音になる。**除くときは、音を出しているプロセスそのものを指定する。**
 - **C2（解決、2026-12-29）：** 形式は受け取るのではなく、こちらから指定する。48kHz・2ch・float32（`autoconvert: true`）が通り、10ms ごとに届く。対象が無音のときも無音のデータが同じ間隔で届く。モノラルの音は左右に約 3dB ずつ下がって入る。
 
 **要確認**
 
 | # | 何を | どう確かめるか | 段階 |
 |---|---|---|---|
-| C3 | ブラウザ（Chrome / Edge）の音が、親プロセスの指定で拾えるか（音は子プロセスから出ることがある） | Chrome で YouTube を流して include で拾う（`capture_probe`） | 2 |
+| C7 | Udemy など、コピー防止（DRM）つきの動画の音が拾えるか | Shin さんの Udemy の講座を流し、取り込み元に選ぶ。「取り込み元から音が出ていません」が出たら拾えていない | 2 |
 | C4 | アプリの音量（ISimpleAudioVolume）を下げると、アプリ単位の録音の音も小さくなるか | 1kHz の音を流し、音量 1.0 と 0.3 で録った音の大きさ（RMS）を比べる | 3 |
 | C5 | Windows 全体の音量（マスター）を変えると録った音の大きさが変わるか | 同上 | 3 |
 

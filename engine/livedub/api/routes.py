@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import json
+import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import anyio
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
@@ -18,6 +20,7 @@ from pydantic import BaseModel
 from .. import __version__
 from ..check import run_checks, to_json
 from ..config import Config
+from ..sources.live import decode
 from .hub import Hub
 from .sessions import Busy, SessionManager
 
@@ -26,7 +29,9 @@ UI_ORIGINS = ["http://localhost:3410", "http://tauri.localhost", "tauri://localh
 
 
 class StartBody(BaseModel):
-    file: str
+    source: Literal["file", "process_include", "process_exclude"] = "file"
+    file: str = ""
+    name: str = ""  # 取り込み元の名前（記録に残す）
     mute: bool = False
 
 
@@ -70,6 +75,8 @@ def create_app(config: Config, manager: SessionManager | None = None, hub: Hub |
 
     @app.post("/api/session/start")
     def start(body: StartBody) -> dict[str, Any]:
+        if body.source != "file":
+            return act(lambda: manager.start_live(body.source, body.name, body.mute))
         path = Path(body.file.strip().strip('"'))  # エクスプローラーの「パスのコピー」は引用符が付く
         if not path.is_file():
             raise HTTPException(400, f"ファイルがありません: {path}")
@@ -116,5 +123,36 @@ def create_app(config: Config, manager: SessionManager | None = None, hub: Hub |
                 tasks.cancel_scope.cancel()
         finally:
             hub.unsubscribe(q)
+
+    @app.websocket("/ws/audio")
+    async def audio(ws: WebSocket) -> None:
+        """Rust が録ったアプリの音を受け取る（docs/architecture.md §4.1）。"""
+        source = manager.live
+        # ブラウザからの接続には必ず Origin が付く。音を送ってよいのは Rust だけ
+        if ws.headers.get("origin") is not None or source is None or not source.attach():
+            await ws.close(1008)
+            return
+        await ws.accept()
+        try:
+            await ws.send_json(source.hello())
+            while not source.stopped:
+                message = await ws.receive()
+                if message["type"] == "websocket.disconnect":
+                    if not source.stopped:
+                        hub.emit({"type": "error", "message": "アプリの音の取り込みが切れました"})
+                    break
+                if (data := message.get("bytes")) is not None:
+                    source.feed(*decode(data))
+                    continue
+                note = json.loads(message["text"])
+                if note["type"] == "clock":
+                    await ws.send_json({"clock_us": time.perf_counter_ns() // 1000})
+                else:  # end（アプリが終わった）か error（録れなくなった）
+                    hub.emit({"type": "error", "message": note["message"]})
+                    break
+            else:
+                await ws.close()
+        finally:
+            source.stop()
 
     return app
