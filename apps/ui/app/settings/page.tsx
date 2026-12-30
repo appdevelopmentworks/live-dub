@@ -4,11 +4,11 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import {
   type EngineState, type Models, type Settings, type SettingsView, type Trial,
-  fetchDevices, fetchModels, fetchSettings, pickFolder, previewVoice, reason, saveSettings, setHotkey, tryModel, watchEngine,
+  fetchDevices, fetchModels, fetchSettings, pickFolder, previewVoice, reason, saveSettings, setHotkey, showSample, tryModel, watchEngine, watchSample,
 } from "../../lib/engine";
 import { GlossaryPanel } from "../glossary-panel";
 import { CheckField, HotkeyField, NumberField } from "../setting-fields";
-import { SpeedSlider, VoicePicker } from "../voice-controls";
+import { Slider, VoicePicker, percent, times } from "../voice-controls";
 
 export default function SettingsPage() {
   const [engine, setEngine] = useState<EngineState>({ status: "starting" });
@@ -18,10 +18,18 @@ export default function SettingsPage() {
   const [trying, setTrying] = useState(false);
   const [devices, setDevices] = useState<string[]>([]);
   const [reading, setReading] = useState(false);
+  const [sample, setSample] = useState(false);
   const [failure, setFailure] = useState("");
   const port = engine.status === "ready" ? engine.port : null;
 
   useEffect(() => watchEngine(setEngine), []);
+  useEffect(() => {
+    const stop = watchSample(setSample); // 小窓の側で閉じられることもある
+    return () => {
+      stop();
+      void showSample(false);
+    };
+  }, []);
   const load = useCallback(async () => {
     if (port === null) return;
     setFailure("");
@@ -167,9 +175,9 @@ export default function SettingsPage() {
             <span className="value"><VoicePicker port={port} disabled={reading} onFailure={setFailure} /></span>
           </div>
           <div className="tuning">
-            <SpeedSlider label="基本の速さ" value={settings["tts.base_speed"]} range={settings.ranges["tts.base_speed"]}
+            <Slider label="基本の速さ" show={times} value={settings["tts.base_speed"]} range={settings.ranges["tts.base_speed"]}
               onCommit={(v) => save({ "tts.base_speed": v })} />
-            <SpeedSlider label="最大の速さ" value={settings["tts.max_speed"]} range={settings.ranges["tts.max_speed"]}
+            <Slider label="最大の速さ" show={times} value={settings["tts.max_speed"]} range={settings.ranges["tts.max_speed"]}
               onCommit={(v) => save({ "tts.max_speed": v })} />
           </div>
           <p className="detail">遅れてくると、基本の速さから最大の速さまで自動で上げて追いつきます。最大を下げると聞き取りやすくなりますが、要約や省略が増えます（初期値 {settings.ranges["tts.base_speed"].initial} 倍、{settings.ranges["tts.max_speed"].initial} 倍）。</p>
@@ -218,6 +226,23 @@ export default function SettingsPage() {
               小さくすると遅れは短く収まりますが、読まれない文が増えます
             </NumberField>
           )}
+        </section>
+
+        <section>
+          <h2>字幕の小窓</h2>
+          <p className="detail">いま読んでいる文を、ほかのアプリの上に出します。つかんで動かし、端を引くと大きさが変わります。入りきらない長い文は、字を小さくして収めます。</p>
+          <CheckField label="動いている間、字幕の小窓を出す" checked={settings["overlay.enabled"]} onSave={(v) => save({ "overlay.enabled": v })} />
+          <CheckField label="いつもほかの窓の手前に出す" checked={settings["overlay.always_on_top"]} onSave={(v) => save({ "overlay.always_on_top": v })} />
+          <CheckField label="英語も出す" checked={settings["overlay.show_en"]} onSave={(v) => save({ "overlay.show_en": v })} />
+          <NumberField label="日本語の文字の大きさ" unit="px" step={2} {...number("overlay.font_ja_px")}>窓に入りきらない文は、これより小さく出ます。大きくするときは、窓も広げてください</NumberField>
+          <NumberField label="英語の文字の大きさ" unit="px" step={1} {...number("overlay.font_en_px")}>「英語も出す」がオンのときに使います</NumberField>
+          <div className="tuning">
+            <Slider label="背景の濃さ" show={percent} value={settings["overlay.opacity"]} range={settings.ranges["overlay.opacity"]}
+              onCommit={(v) => save({ "overlay.opacity": v })} />
+          </div>
+          <div className="row">
+            <button type="button" aria-pressed={sample} onClick={() => void showSample(!sample)}>{sample ? "見本をしまう" : "見本を出す"}</button>
+          </div>
         </section>
 
         <section>

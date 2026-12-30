@@ -6,13 +6,13 @@ import { type AudioApp, type Choice, appLabel, audioApps, startCapture } from ".
 import { invoke } from "@tauri-apps/api/core";
 import {
   type Duck, type EngineState, type Settings, type SettingsView,
-  fetchDuck, fetchSettings, post, reason, saveSettings, setHotkey, watchEngine, watchEvents,
+  fetchDuck, post, reason, saveSettings, setHotkey, showSample, watchEngine, watchEvents, watchSettings,
 } from "../lib/engine";
 import { EMPTY, type Line, reduce } from "../lib/subtitles";
 import { clock } from "../lib/time";
 import { SetupPanel } from "./setup-panel";
 import { TermDialog } from "./term-dialog";
-import { SpeedSlider, VoicePicker } from "./voice-controls";
+import { Slider, VoicePicker, times } from "./voice-controls";
 import { VoicePanel } from "./voice-panel";
 
 const FILE_KEY = "livedub.file";
@@ -53,6 +53,10 @@ export default function MainPage() {
     };
   }, [port, idle]);
   useEffect(() => watchEngine(setEngine), []);
+  useEffect(() => {
+    // 組み込み版では、設定から戻ると画面全体が読み直され、設定の側の後片付けが動かない
+    void showSample(false);
+  }, []);
   useEffect(() => (port === null ? undefined : watchEvents(port, dispatch)), [port]);
   useEffect(() => {
     if (port === null) return;
@@ -63,15 +67,11 @@ export default function MainPage() {
   useEffect(() => {
     if (duck) invoke("duck_set", duck).catch((e: unknown) => setFailure(String(e)));
   }, [duck]);
+  const hotkey = settings?.["hotkeys.pause_speak"];
+  useEffect(() => (port === null ? undefined : watchSettings(port, setSettings, (e) => setFailure(reason(e)))), [port]);
   useEffect(() => {
-    if (port === null) return;
-    fetchSettings(port)
-      .then((s) => {
-        setSettings(s);
-        return setHotkey(s["hotkeys.pause_speak"]);
-      })
-      .catch((e: unknown) => setFailure(reason(e)));
-  }, [port]);
+    if (hotkey !== undefined) setHotkey(hotkey).catch((e: unknown) => setFailure(reason(e)));
+  }, [hotkey]);
   useEffect(() => {
     if (follow && list.current) list.current.scrollTop = list.current.scrollHeight;
   }, [view.lines, view.partial, follow]);
@@ -103,7 +103,6 @@ export default function MainPage() {
     setDuck(next);
   };
   const save = (values: Partial<Settings>) => run(async (p) => setSettings(await saveSettings(p, values)));
-  const hotkey = settings?.["hotkeys.pause_speak"];
 
   const lagLevel = view.lagSec === null ? "" : view.lagSec > 8 ? "fail" : view.lagSec > 4 ? "warn" : "ok";
   const problems = [
@@ -157,8 +156,14 @@ export default function MainPage() {
           <VoicePicker port={port} onFailure={setFailure} />
         </label>
         {settings && (
-          <SpeedSlider label="速さ" value={settings["tts.base_speed"]} range={settings.ranges["tts.base_speed"]}
+          <Slider label="速さ" show={times} value={settings["tts.base_speed"]} range={settings.ranges["tts.base_speed"]}
             onCommit={(v) => save({ "tts.base_speed": v })} />
+        )}
+        {settings && (
+          <label className="check">
+            <input type="checkbox" checked={settings["overlay.enabled"]} onChange={(e) => void save({ "overlay.enabled": e.target.checked })} />
+            <span>動いている間、字幕の小窓を出す</span>
+          </label>
         )}
       </div>
       {duck && choice !== "file" && (

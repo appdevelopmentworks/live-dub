@@ -67,6 +67,7 @@ uv run livedub-engine bench all --file ..\samples\lecture01.wav
 cd apps/desktop
 npm install
 npm run tauri dev
+npm --prefix ../ui test          # 画面の、字幕の並べ方のテスト
 cd src-tauri
 cargo test
 cargo run --example capture_probe -- chrome.exe   # アプリ単位の録音の確認（--exclude で「以外の全部」）

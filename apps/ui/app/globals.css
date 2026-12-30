@@ -136,3 +136,15 @@ dialog label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
 .sessions button { display: grid; grid-template-columns: 180px 1fr auto; align-items: center; gap: 4px 16px; width: 100%; padding: 10px 16px; text-align: left; background: none; border: 0; }
 .sessions .name { overflow-wrap: anywhere; }
 @media (max-width: 720px) { .sessions button { grid-template-columns: 1fr; } }
+
+/* 字幕の小窓。動画の上に重なるので、画面の明るさの設定によらず、暗い背景に白い字にする */
+html:has(.overlay), body:has(.overlay) { color-scheme: normal; background: transparent; overflow: hidden; }
+main.overlay { position: fixed; inset: 0; max-width: none; margin: 0; padding: 12px 20px; color: #ffffff; background: rgb(12 14 17 / var(--opacity)); border-radius: 8px; cursor: move; user-select: none; }
+.overlay-text { display: flex; flex-direction: column; justify-content: center; height: 100%; overflow: hidden; --scale: 1; }
+.overlay-text p { margin: 0; text-shadow: 0 1px 3px rgb(0 0 0 / 0.9); }
+.overlay-text .ja { font-size: calc(var(--ja) * var(--scale)); line-height: 1.45; }
+.overlay-text .en { font-size: calc(var(--en) * var(--scale)); line-height: 1.45; color: #d5dbe1; }
+.overlay-text .waiting { color: #b4bdc6; }
+.overlay-buttons { position: absolute; top: 8px; right: 8px; display: flex; gap: 8px; opacity: 0; transition: opacity 120ms; }
+.overlay:hover .overlay-buttons, .overlay-buttons:focus-within { opacity: 1; }
+.overlay-buttons button { padding: 0 14px; font-size: 14px; color: #ffffff; background: #2b3138; border-color: #59636e; }

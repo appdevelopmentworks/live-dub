@@ -20,12 +20,14 @@ export type View = {
   speed: number | null;
   down: Partial<Record<"llm" | "tts" | "capture", string>>;
   error: string;
+  /** 小窓に出す文。読んでいる文か、最後に読んだ文 */
+  current: number | null;
   /** 直前のセッションで保存した読み上げの音声 */
   voice: { session: number; count: number } | null;
 };
 
 export const EMPTY: View = {
-  session: "stopped", paused: false, lines: [], partial: "", lagSec: null, backlogSec: null, speed: null, down: {}, error: "", voice: null,
+  session: "stopped", paused: false, lines: [], partial: "", lagSec: null, backlogSec: null, speed: null, down: {}, error: "", current: null, voice: null,
 };
 
 const MAX_LINES = 500;
@@ -45,14 +47,18 @@ export function reduce(view: View, e: EngineEvent): View {
       const line: Line = { id: e.id, startMs: e.start_ms, en: e.text, ja: "", mark: "", speaking: false };
       return { ...view, partial: "", lines: [...view.lines, line].slice(-MAX_LINES) };
     }
-    case "translation":
-      return patch(view, e.id, {
+    case "translation": {
+      const next = patch(view, e.id, {
         ja: e.text, mark: e.mode === "summary" ? "要約" : e.mode === "untranslated" ? "訳せませんでした" : "",
       });
+      // 読み上げられることがないので、何も読んでいなければここで出す
+      return e.mode === "untranslated" && !view.lines.some((l) => l.speaking) ? { ...next, current: e.id } : next;
+    }
     case "speaking":
-      if (e.event === "start") return { ...patch(view, e.id, { speaking: true }), speed: e.speed };
+      if (e.event === "start") return { ...patch(view, e.id, { speaking: true }), speed: e.speed, current: e.id };
       if (e.event === "end") return patch(view, e.id, { speaking: false });
-      return patch(view, e.id, { speaking: false, mark: e.event === "skipped" ? "省略" : "読み上げなし" });
+      if (e.event === "skipped") return patch(view, e.id, { speaking: false, mark: "省略" });
+      return { ...patch(view, e.id, { speaking: false, mark: "読み上げなし" }), current: e.id };
     case "paused":
       return { ...view, paused: e.paused };
     case "voice":
@@ -64,4 +70,10 @@ export function reduce(view: View, e: EngineEvent): View {
     case "error":
       return { ...view, error: e.message };
   }
+}
+
+/** 字幕の小窓に出す文。読み上げを止めている間は、最新の訳 */
+export function nowShowing(view: View): Line | null {
+  if (view.paused) return view.lines.findLast((l) => l.ja) ?? null;
+  return view.lines.find((l) => l.id === view.current) ?? null;
 }

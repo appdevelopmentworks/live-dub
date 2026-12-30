@@ -6,6 +6,9 @@ import { type Range, type Speakers, type Voice, fetchSpeakers, reason, saveSetti
 const RETRY_MS = 3000;
 const COMMIT_MS = 300;
 
+export const times = (speed: number) => `${speed.toFixed(2)} 倍`;
+export const percent = (ratio: number) => `${Math.round(ratio * 100)}%`;
+
 const same = (a: Voice, b: Voice) => a.speaker_name === b.speaker_name && a.style_name === b.style_name;
 
 /** 読み上げの声を選ぶ。AivisSpeech が動き始めるまで、一覧を取り直し続ける。 */
@@ -51,9 +54,9 @@ export function VoicePicker({ port, disabled, onFailure }: { port: number | null
   );
 }
 
-/** 速さのつまみ。動かすのをやめてから保存する。onCommit は、保存できなければ false を返す。 */
-export function SpeedSlider({ label, value, range, onCommit }: {
-  label: string; value: number; range: Range; onCommit: (value: number) => Promise<boolean>;
+/** つまみ。動かすのをやめてから保存する。onCommit は、保存できなければ false を返す。 */
+export function Slider({ label, value, range, show, onCommit }: {
+  label: string; value: number; range: Range; show: (value: number) => string; onCommit: (value: number) => Promise<boolean>;
 }) {
   const [draft, setDraft] = useState(value);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -67,7 +70,7 @@ export function SpeedSlider({ label, value, range, onCommit }: {
     <label className="level">
       <span>{label}</span>
       <input type="range" min={range.min} max={range.max} step={0.05} value={draft} onChange={(e) => change(Number(e.target.value))} />
-      <output>{draft.toFixed(2)} 倍</output>
+      <output>{show(draft)}</output>
     </label>
   );
 }

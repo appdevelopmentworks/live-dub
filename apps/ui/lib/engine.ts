@@ -1,5 +1,8 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { emit, listen } from "@tauri-apps/api/event";
+
+const SETTINGS_CHANGED = "settings-changed";
+const SAMPLE = "overlay-sample";
 
 /** src-tauri/src/sidecar.rs の EngineState と同じ形 */
 export type EngineState =
@@ -123,12 +126,14 @@ export type ServiceItem = { app: ServiceApp | null; name: string; running: boole
 export type Services = { auto_start: boolean; start_timeout_sec: number; poll_sec: number; items: ServiceItem[] };
 type NumberKey =
   | "llm.context_pairs" | "tts.base_speed" | "tts.max_speed" | "vad.silence_end_ms" | "vad.max_segment_sec"
-  | "pacing.summary_lag_sec" | "pacing.max_lag_sec" | "duck.release_ms";
+  | "pacing.summary_lag_sec" | "pacing.max_lag_sec" | "duck.release_ms"
+  | "overlay.opacity" | "overlay.font_ja_px" | "overlay.font_en_px";
 /** engine/livedub/settings.py の EDITABLE と同じ項目 */
 export type Settings = Record<NumberKey, number> & {
   "llm.model": string; "llm.style": "desu_masu" | "da_dearu";
   "tts.speaker_name": string; "tts.style_name": string; "tts.output_device": string;
   "asr.partial_enabled": boolean; "pacing.skip_enabled": boolean; "hotkeys.pause_speak": string;
+  "overlay.enabled": boolean; "overlay.always_on_top": boolean; "overlay.show_en": boolean;
   "services.auto_start": boolean; "voice.save": boolean; "export.dir": string;
 };
 export type Range = { min: number; max: number; initial: number };
@@ -151,7 +156,30 @@ export type Trial = { model: string; results: { en: string; ja: string; sec: num
 
 export const fetchServices = (port: number) => request<Services>(port, "services");
 export const fetchSettings = (port: number) => request<SettingsView>(port, "settings");
-export const saveSettings = (port: number, values: Partial<Settings>) => request<SettingsView>(port, "settings", "PUT", values);
+/** 保存して、開いているほかの窓にも知らせる */
+export async function saveSettings(port: number, values: Partial<Settings>): Promise<SettingsView> {
+  const saved = await request<SettingsView>(port, "settings", "PUT", values);
+  await emit(SETTINGS_CHANGED, saved);
+  return saved;
+}
+/** 設定を読み、どの窓で変えられても受け取り続ける。戻り値を呼ぶとやめる。 */
+export function watchSettings(port: number, onChange: (settings: SettingsView) => void, onFailure: (e: unknown) => void): () => void {
+  let active = true;
+  const unlisten = listen<SettingsView>(SETTINGS_CHANGED, (e) => active && onChange(e.payload));
+  unlisten.then(() => fetchSettings(port)).then((s) => active && onChange(s), (e: unknown) => active && onFailure(e));
+  return () => {
+    active = false;
+    void unlisten.then((stop) => stop());
+  };
+}
+/** 字幕の小窓の見本を出す、またはしまう */
+export async function showSample(on: boolean): Promise<void> {
+  if (isTauri()) await emit(SAMPLE, on);
+}
+export function watchSample(onChange: (on: boolean) => void): () => void {
+  const unlisten = listen<boolean>(SAMPLE, (e) => onChange(e.payload));
+  return () => void unlisten.then((stop) => stop());
+}
 export const fetchModels = (port: number) => request<Models>(port, "llm/models");
 export const fetchSpeakers = (port: number) => request<Speakers>(port, "tts/speakers");
 export const fetchDevices = (port: number) => request<{ current: string; devices: string[] }>(port, "tts/devices");

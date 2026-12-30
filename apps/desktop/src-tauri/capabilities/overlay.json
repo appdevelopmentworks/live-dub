@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "overlay",
+  "description": "字幕の小窓が使える機能（知らせの受け渡しと、つかんで動かすこと）",
+  "windows": ["overlay"],
+  "permissions": ["core:event:default", "core:window:allow-start-dragging"]
+}

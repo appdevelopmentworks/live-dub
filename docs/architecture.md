@@ -69,6 +69,7 @@ live-dub/
 │  │     │  ├─ services.rs       # Ollama と AivisSpeech のアプリを探して起動する
 │  │     │  ├─ mixer.rs          # Windows の音量ミキサーを読む・変える
 │  │     │  ├─ duck.rs           # 音量を下げる・戻す・異常終了後の復元
+│  │     │  ├─ overlay.rs        # 字幕の小窓（枠なし・半透明）。場所と大きさを覚える
 │  │     │  └─ hotkey.rs         # 全体のショートカット（読み上げの一時停止）
 │  │     ├─ examples/capture_probe.rs  # アプリ単位の録音の確認用
 │  │     └─ tauri.conf.json
@@ -167,7 +168,15 @@ live-dub/
 - 画面が、開いたときと設定を変えたときに、Tauri のコマンド `hotkey_set` でキーを渡す。使えないキー（Ctrl も Alt もない、ほかのアプリが使っている）なら断り、前のキーのままにする。
 - 押されたら、Rust が engine の `POST /api/speak/toggle` を直接呼ぶ。画面に頼むと、設定や履歴を開いている間は受け取る相手がいないため。画面には `paused` で伝わる。
 
-### 4.4 画面向け（engine → ui）
+### 4.4 字幕の小窓と、窓どうしのやりとり
+
+- 小窓（`/overlay`）は、LiveDub を開いたときに隠して作る。中の画面が自分で `/ws/events` と設定を受け取り、Tauri のコマンド `overlay_show` で出し入れする。メイン画面を最小化していても動く。
+- 押してもフォーカスを奪わない窓（`focusable(false)`）にし、動画のキー操作や全画面表示を邪魔しない。
+- 場所と大きさは、しまうときと LiveDub を閉じるときに `data/overlay.json` に残す。画面を外したなどで見えない場所になっていたら、いちばん使う画面の下に戻す。
+- メイン画面を閉じるときに小窓も閉じる（残っていると本体が終わらない）。小窓だけを閉じようとしたとき（Alt+F4 など）は、「閉じる」ボタンと同じ扱いにする。
+- 設定を保存した窓は、Tauri の知らせ `settings-changed` で、ほかの窓に新しい設定を渡す。`overlay-sample` は見本の出し入れ。
+
+### 4.5 画面向け（engine → ui）
 
 WebSocket `/ws/events`。JSON。
 
@@ -185,7 +194,7 @@ WebSocket `/ws/events`。JSON。
 
 画面以外のサイトからの接続は、REST も WebSocket も `Origin` を見て拒否する。
 
-### 4.5 REST（ui → engine）
+### 4.6 REST（ui → engine）
 
 | メソッド | パス | 用途 |
 |---|---|---|

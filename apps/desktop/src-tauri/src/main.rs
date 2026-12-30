@@ -6,6 +6,7 @@ mod folder;
 mod hotkey;
 #[cfg(windows)]
 mod mixer;
+mod overlay;
 mod services;
 mod sessions;
 mod sidecar;
@@ -19,30 +20,33 @@ const EXIT_LIMIT: Duration = Duration::from_secs(5);
 
 fn main() {
     // 開発時だけの置き場所（engine の [app] data_dir と同じ）。配布する形は後の段階で足す
-    let state = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../data/duck_state.json");
+    let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../data");
     tauri::Builder::default()
         .plugin(hotkey::plugin())
         .manage(hotkey::Hotkey::default())
         .manage(sidecar::Sidecar::default())
-        .manage(duck::Duck::start(state))
+        .manage(duck::Duck::start(data.join("duck_state.json")))
         .invoke_handler(tauri::generate_handler![
             sidecar::engine_state,
             folder::pick_folder,
             hotkey::hotkey_set,
+            overlay::overlay_show,
             services::service_start,
             services::service_download,
             sessions::audio_apps,
             capture::capture_start,
             duck::duck_set
         ])
-        .setup(|app| {
+        .setup(move |app| {
+            overlay::create(app.handle(), data.join("overlay.json"));
             sidecar::start(app.handle());
             Ok(())
         })
         .build(tauri::generate_context!())
         .expect("LiveDub を起動できませんでした")
         .run(|app, event| match event {
-            RunEvent::WindowEvent { event: WindowEvent::CloseRequested { .. }, .. } => {
+            RunEvent::WindowEvent { label, event: WindowEvent::CloseRequested { .. }, .. } if label == "main" => {
+                overlay::close(app);
                 // 窓は消えたのに本体と engine が残ることが一度あった（原因は不明、再現もしない）。
                 // ふつうは 0.1 秒もかからずに終わるので、これだけ待っても残っていたら自分で終わる
                 let app = app.clone();

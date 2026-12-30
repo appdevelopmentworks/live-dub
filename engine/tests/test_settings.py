@@ -123,6 +123,8 @@ def test_settings_are_saved_and_checked(client, tmp_path, downloads):
            "tts.speaker_name": "偽物", "tts.style_name": "ささやき", "tts.base_speed": 1.1, "tts.max_speed": 1.8,
            "tts.output_device": "ヘッドホン", "vad.silence_end_ms": 350, "vad.max_segment_sec": 6.0, "asr.partial_enabled": False,
            "pacing.summary_lag_sec": 5.0, "pacing.skip_enabled": False, "pacing.max_lag_sec": 10.0, "duck.release_ms": 400,
+           "overlay.enabled": False, "overlay.always_on_top": False, "overlay.opacity": 0.5,
+           "overlay.font_ja_px": 32, "overlay.font_en_px": 18, "overlay.show_en": False,
            "hotkeys.pause_speak": "Ctrl+Alt+K", "services.auto_start": False, "voice.save": True, "export.dir": str(tmp_path)}
     r = client.put("/api/settings", json=new)
     assert r.json() == new | where

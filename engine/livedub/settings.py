@@ -36,6 +36,12 @@ EDITABLE: dict[str, Range | tuple[str, ...] | None] = {
     "pacing.skip_enabled": None,
     "pacing.max_lag_sec": Range(8, 60),  # 飛ばすのをやめる遅れ（skip_target_lag_sec = 6）より大きくする
     "duck.release_ms": Range(0, 3000, whole=True),
+    "overlay.enabled": None,
+    "overlay.always_on_top": None,
+    "overlay.opacity": Range(0.2, 1.0),
+    "overlay.font_ja_px": Range(16, 72, whole=True),
+    "overlay.font_en_px": Range(13, 48, whole=True),
+    "overlay.show_en": None,
     "hotkeys.pause_speak": None,  # 使えるキーかどうかは、登録する Rust が確かめる
     "services.auto_start": None,
     "voice.save": None,
