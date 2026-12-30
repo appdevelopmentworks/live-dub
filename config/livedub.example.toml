@@ -94,7 +94,7 @@ context_pairs = 3
 style = "desu_masu"                # desu_masu | da_dearu
 first_token_timeout_sec = 5
 budget_in_prompt = false           # 目安の字数を翻訳に伝えるか。伝えるとモデルが字数を数えて遅くなる（pipeline.md §11）
-ja_chars_per_sec = 6.0             # 読み上げの長さの見積もりと、目安の字数の計算に使う。M6 で直す
+ja_chars_per_sec = 6.5             # 1倍の速さで、1秒に読む字数。読み上げの長さの見積もりと、目安の字数の計算に使う
 min_budget_chars = 12
 summary_budget_ratio = 0.6
 
@@ -103,7 +103,7 @@ engine = "voicevox_compat"         # voicevox_compat（AivisSpeech / VOICEVOX）
 base_url = "http://127.0.0.1:10101"
 speaker_name = ""                  # 画面で選ぶ。id は起動のたびに名前から引き直す
 style_name = ""
-base_speed = 1.25
+base_speed = 1.4
 max_speed = 1.5
 pre_phoneme_length = 0.05          # AivisSpeech の既定は 0.1。0 でも約 0.2 秒の無音が残る
 post_phoneme_length = 0.05

@@ -139,7 +139,7 @@ def test_settings_are_saved_and_checked(client, tmp_path, downloads):
 def test_numbers_must_be_in_range(client):
     ranges = client.get("/api/settings").json()["ranges"]
     assert ranges["vad.silence_end_ms"] == {"min": 200, "max": 1500, "initial": 500}
-    assert ranges["tts.base_speed"]["initial"] == 1.25
+    assert ranges["tts.base_speed"]["initial"] == 1.4
     for key, r in ranges.items():
         for bad in (r["min"] - 0.1, r["max"] + 1, True, "1"):
             assert client.put("/api/settings", json={key: bad}).status_code == 400, (key, bad)

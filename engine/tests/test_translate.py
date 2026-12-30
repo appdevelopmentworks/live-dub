@@ -6,7 +6,7 @@ GLOSSARY = [{"en": "token", "ja": "トークン"}, {"en": "fine-tuning", "ja": "
 
 
 def test_budget(config):
-    llm = config["llm"]
+    llm = config["llm"] | {"ja_chars_per_sec": 6.0}
     assert budget_chars(4.0, 1.25, llm) == 30
     assert budget_chars(4.0, 1.25, llm, summary=True) == 18
     assert budget_chars(0.5, 1.0, llm) == 12
