@@ -60,7 +60,7 @@ export function GlossaryPanel({ port }: { port: number }) {
 
   return (
     <section>
-      <h2>用語集</h2>
+      <h2 id="glossary">用語集</h2>
       <p className="detail">文字起こしのヒントと、訳の決まりに使います。変えると、次に「開始」を押したときから使います。聞き違いを直すときは、音の似た語を両方入れてください（「Claude」だけを入れると、「cloud」まで「Claude」と聞き取ることがあります）。</p>
       {failure && <p className="status fail" role="alert">{failure}</p>}
       <div className="terms">

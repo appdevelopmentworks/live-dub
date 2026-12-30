@@ -1,8 +1,8 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useState } from "react";
 import { type CheckResult, type EngineState, fetchCheck, watchEngine } from "../../lib/engine";
+import { TopBar } from "../top-bar";
 
 const LABEL = { ok: "OK", warn: "注意", fail: "NG" } as const;
 
@@ -37,17 +37,16 @@ export default function CheckPage() {
     : error || (result?.ok ? "すべて使えます" : "使えないものがあります。直し方を見て、もう一度確かめてください");
 
   return (
-    <main>
-      <header>
+    <><TopBar here="/check" /><main>
+      <div className="head">
         <h1>疎通確認</h1>
-        <Link href="/" className="link">戻る</Link>
         <button type="button" disabled={port === null || checking} onClick={() => setRun((n) => n + 1)}>
           もう一度確かめる
         </button>
-      </header>
+      </div>
       <p className={failed ? "message fail" : "message"} role="status">{message}</p>
       {result && (
-        <ul>
+        <ul className="checks">
           {result.items.map((item) => (
             <li key={`${item.group}/${item.name}`}>
               <span className={`status ${item.status}`}>{LABEL[item.status]}</span>
@@ -60,6 +59,6 @@ export default function CheckPage() {
           ))}
         </ul>
       )}
-    </main>
+    </main></>
   );
 }

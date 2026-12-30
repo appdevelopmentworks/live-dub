@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import {
   type EngineState, type Models, type Settings, type SettingsView, type Trial,
@@ -9,7 +8,13 @@ import {
 import { AsrModelPicker } from "../asr-models";
 import { GlossaryPanel } from "../glossary-panel";
 import { CheckField, HotkeyField, NumberField } from "../setting-fields";
+import { TopBar } from "../top-bar";
 import { Slider, VoicePicker, percent, times } from "../voice-controls";
+
+const SECTIONS = [
+  ["llm", "翻訳モデル"], ["tts", "読み上げ"], ["asr", "文字起こし"], ["pacing", "遅れの制御"], ["overlay", "字幕の小窓"], ["duck", "元の音"],
+  ["hotkeys", "ショートカット"], ["glossary", "用語集"], ["voice", "読み上げの音声"], ["export-dir", "書き出し先"], ["services", "起動"],
+] as const;
 
 export default function SettingsPage() {
   const [engine, setEngine] = useState<EngineState>({ status: "starting" });
@@ -110,17 +115,18 @@ export default function SettingsPage() {
   const current = settings?.["llm.model"] ?? "";
   const installed = models?.models.some((m) => m.name === current) ?? false;
   return (
-    <main className="settings">
-      <header>
-        <h1>設定</h1>
-        <Link href="/" className="link">戻る</Link>
-      </header>
+    <><TopBar here="/settings" /><main className="settings">
+      <h1>設定</h1>
+      <nav className="index" aria-label="設定の目次">
+        {SECTIONS.map(([id, name]) => <a key={id} href={`#${id}`}>{name}</a>)}
+      </nav>
+      <div className="body">
       {engine.status === "starting" && <p className="message" role="status">engine を起動しています…</p>}
       {engine.status === "stopped" && <p className="message fail" role="alert">{engine.message}</p>}
       {failure && <p className="message fail" role="alert">{failure}</p>}
 
       <section>
-        <h2>翻訳モデル</h2>
+        <h2 id="llm">翻訳モデル</h2>
         <p className="detail">Ollama に入っているモデルから選びます。変えると、次に「開始」を押したときから使います。GPU のメモリに入りきらない大きさのモデルは、とても遅くなります。</p>
         {models?.models.length === 0 && (
           <p className="message">使えるモデルがまだありません。PowerShell で <code>ollama pull {current}</code> を実行すると入ります。終わったら「一覧を読み直す」を押してください。</p>
@@ -138,7 +144,7 @@ export default function SettingsPage() {
         </div>
         {trying && <p className="message" role="status">モデルを読み込んで、3つの文を訳しています。はじめは1分以上かかることがあります</p>}
         {trial && (
-          <ul aria-label={`${trial.model} の訳`}>
+          <ul className="trial" aria-label={`${trial.model} の訳`}>
             {trial.results.map((r) => (
               <li key={r.en}>
                 <span className={r.error ? "status fail" : "status"}>{r.sec.toFixed(1)} 秒</span>
@@ -169,7 +175,7 @@ export default function SettingsPage() {
 
       {settings && <>
         <section>
-          <h2>読み上げ</h2>
+          <h2 id="tts">読み上げ</h2>
           <p className="detail">声と速さは、動いている間に変えても、次に合成する文から変わります。はじめて使う声は読み込みに時間がかかるので、最初の1文が3秒ほど遅れます。</p>
           <div className="field">
             <span>声</span>
@@ -215,7 +221,7 @@ export default function SettingsPage() {
         </section>
 
         <section>
-          <h2>遅れの制御</h2>
+          <h2 id="pacing">遅れの制御</h2>
           <p className="detail">次の「開始」から効きます。</p>
           <NumberField label="要約に切り替える遅れ" unit="秒" step={0.5} {...number("pacing.summary_lag_sec")}>
             遅れがこれを超えそうになると、要点だけの短い訳にします。小さくすると追いつきやすくなりますが、細部が落ちます
@@ -231,7 +237,7 @@ export default function SettingsPage() {
         </section>
 
         <section>
-          <h2>字幕の小窓</h2>
+          <h2 id="overlay">字幕の小窓</h2>
           <p className="detail">いま読んでいる文を、ほかのアプリの上に出します。つかんで動かし、端を引くと大きさが変わります。入りきらない長い文は、字を小さくして収めます。</p>
           <CheckField label="動いている間、字幕の小窓を出す" checked={settings["overlay.enabled"]} onSave={(v) => save({ "overlay.enabled": v })} />
           <CheckField label="いつもほかの窓の手前に出す" checked={settings["overlay.always_on_top"]} onSave={(v) => save({ "overlay.always_on_top": v })} />
@@ -248,14 +254,14 @@ export default function SettingsPage() {
         </section>
 
         <section>
-          <h2>元の音</h2>
+          <h2 id="duck">元の音</h2>
           <NumberField label="戻すまでの時間" unit="秒" step={0.1} scale={1000} {...number("duck.release_ms")}>
             読み終わってから、下げた音を元に戻し始めるまでの時間です。短くすると英語が早く戻りますが、文と文の間で音量が上下しやすくなります。次の「開始」から効きます
           </NumberField>
         </section>
 
         <section>
-          <h2>ショートカット</h2>
+          <h2 id="hotkeys">ショートカット</h2>
           <HotkeyField label="読み上げの一時停止と再開" value={settings["hotkeys.pause_speak"]} onSave={saveHotkey} />
         </section>
       </>}
@@ -263,7 +269,7 @@ export default function SettingsPage() {
       {port !== null && <GlossaryPanel port={port} />}
 
       <section>
-        <h2>読み上げの音声</h2>
+        <h2 id="voice">読み上げの音声</h2>
         <label className="check">
           <input type="checkbox" checked={settings?.["voice.save"] ?? false} disabled={!settings}
             onChange={(e) => void save({ "voice.save": e.target.checked })} />
@@ -285,13 +291,14 @@ export default function SettingsPage() {
       </section>
 
       <section>
-        <h2>起動</h2>
+        <h2 id="services">起動</h2>
         <label className="check">
           <input type="checkbox" checked={settings?.["services.auto_start"] ?? false} disabled={!settings}
             onChange={(e) => void save({ "services.auto_start": e.target.checked })} />
           <span>LiveDub を開いたとき、Ollama と AivisSpeech が動いていなければ起動する</span>
         </label>
       </section>
-    </main>
+      </div>
+    </main></>
   );
 }

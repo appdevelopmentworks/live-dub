@@ -1,12 +1,12 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useState } from "react";
 import {
   type EngineState, type Measured, type PastSession, exportTimes, fetchMeasured, fetchSessions, reason, watchEngine,
 } from "../../lib/engine";
-import { clock, date, duration } from "../../lib/time";
-import { SessionList } from "../session-list";
+import { clock } from "../../lib/time";
+import { SessionHead, SessionList } from "../session-list";
+import { TopBar } from "../top-bar";
 import { percent } from "../voice-controls";
 import { BarTable, LagOverTime, LagSpread } from "./charts";
 import { ListeningPanel } from "./listening";
@@ -101,11 +101,7 @@ function Detail({ port, session, onBack }: { port: number; session: PastSession;
   };
   return (
     <>
-      <header>
-        <h1>{date(session.started_at)}</h1>
-        <button type="button" onClick={onBack}>一覧に戻る</button>
-      </header>
-      <p className="detail">{session.source_name}・{duration(session.sec)}・{session.sentences} 文{session.note && `・${session.note}`}</p>
+      <SessionHead session={session} onBack={onBack} />
       {failure && <p className="message fail" role="alert">{failure}</p>}
       {measured && <Lag m={measured} />}
       <section>
@@ -140,17 +136,14 @@ export default function MeasurePage() {
 
   if (port !== null && open) {
     return (
-      <main className="past measure">
+      <><TopBar here="/measure" /><main className="past measure">
         {open === "listening" ? <ListeningPanel port={port} onBack={() => setOpen(null)} /> : <Detail port={port} session={open} onBack={() => setOpen(null)} />}
-      </main>
+      </main></>
     );
   }
   return (
-    <main className="past measure">
-      <header>
-        <h1>測定</h1>
-        <Link href="/" className="link">戻る</Link>
-      </header>
+    <><TopBar here="/measure" /><main className="past measure">
+      <h1>測定</h1>
       {engine.status === "stopped" && <p className="message fail" role="alert">{engine.message}</p>}
       {failure && <p className="message fail" role="alert">{failure}</p>}
       {!sessions && !failure && engine.status !== "stopped" && <p className="message" role="status">読み込んでいます…</p>}
@@ -168,6 +161,6 @@ export default function MeasurePage() {
           </section>
         </>
       )}
-    </main>
+    </main></>
   );
 }

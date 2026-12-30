@@ -1,13 +1,13 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import {
   type EngineState, type PastLine, type PastSession, type SubtitleFormat,
   deleteSession, exportSubtitles, exportVoice, fetchLines, fetchSessions, reason, watchEngine,
 } from "../../lib/engine";
-import { clock, date, duration } from "../../lib/time";
-import { SessionList } from "../session-list";
+import { clock } from "../../lib/time";
+import { SessionHead, SessionList } from "../session-list";
+import { TopBar } from "../top-bar";
 
 const FORMATS: [SubtitleFormat, string][] = [
   ["srt-ja", "SRT（日本語）"], ["srt-en", "SRT（英語）"], ["srt-both", "SRT（両方）"], ["md", "Markdown"],
@@ -47,11 +47,7 @@ function Detail({ port, session, onBack, onDeleted }: {
 
   return (
     <>
-      <header>
-        <h1>{date(session.started_at)}</h1>
-        <button type="button" onClick={onBack}>一覧に戻る</button>
-      </header>
-      <p className="detail">{session.source_name}・{duration(session.sec)}・{session.sentences} 文{session.note && `・${session.note}`}</p>
+      <SessionHead session={session} onBack={onBack} />
       <div className="row" role="group" aria-label="書き出す">
         <span className="label">書き出す</span>
         {FORMATS.map(([format, label]) => (
@@ -104,24 +100,21 @@ export default function HistoryPage() {
 
   if (port !== null && open) {
     return (
-      <main className="player past">
+      <><TopBar here="/history" /><main className="player past">
         <Detail port={port} session={open} onBack={() => setOpen(null)} onDeleted={() => {
           setOpen(null);
           load();
         }} />
-      </main>
+      </main></>
     );
   }
   return (
-    <main className="past">
-      <header>
-        <h1>履歴</h1>
-        <Link href="/" className="link">戻る</Link>
-      </header>
+    <><TopBar here="/history" /><main className="past">
+      <h1>履歴</h1>
       {engine.status === "stopped" && <p className="message fail" role="alert">{engine.message}</p>}
       {failure && <p className="message fail" role="alert">{failure}</p>}
       {!sessions && !failure && engine.status !== "stopped" && <p className="message" role="status">読み込んでいます…</p>}
       {sessions && <SessionList sessions={sessions} onOpen={setOpen} />}
-    </main>
+    </main></>
   );
 }

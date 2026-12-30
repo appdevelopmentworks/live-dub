@@ -57,10 +57,10 @@ export function ListeningPanel({ port, onBack }: { port: number; onBack: () => v
   const next = listening ? listening.items.findIndex((i) => i.result === null) : -1;
   return (
     <>
-      <header>
+      <div className="head">
         <h1>読む速さの評価</h1>
         <button type="button" disabled={item !== undefined && step === "playing"} onClick={onBack}>測定に戻る</button>
-      </header>
+      </div>
       {failure && <p className="message fail" role="alert">{failure}{!listening && <> <button type="button" onClick={load}>もう一度試す</button></>}</p>}
       {!listening && !failure && <p className="message" role="status">読み込んでいます…</p>}
       {listening && item && at !== null && (

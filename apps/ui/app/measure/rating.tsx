@@ -57,7 +57,7 @@ export function RatingPanel({ port, session }: { port: number; session: number }
   if (item && at !== null) {
     return (
       <div className="judge">
-        <p className="detail">{at + 1} / {total}・キーボードの 1〜5 でも付けられます</p>
+        <p className="detail">{at + 1} / {total}（キーボードの 1〜5 でも付けられます）</p>
         <p lang="en" className="en">{item.en}</p>
         <p className="ja" aria-live="polite">{item.ja}</p>
         <div className="scores">

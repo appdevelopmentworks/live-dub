@@ -14,6 +14,7 @@ function useWidth() {
   const [width, setWidth] = useState(0);
   useEffect(() => {
     if (!box.current) return;
+    setWidth(box.current.clientWidth); // はじめの幅は、描き替えの知らせを待たずに測る
     const watch = new ResizeObserver(([e]) => e && setWidth(e.contentRect.width));
     watch.observe(box.current);
     return () => watch.disconnect();
