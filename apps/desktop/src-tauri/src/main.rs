@@ -7,11 +7,11 @@ mod hotkey;
 #[cfg(windows)]
 mod mixer;
 mod overlay;
+mod place;
 mod services;
 mod sessions;
 mod sidecar;
 
-use std::path::Path;
 use std::time::Duration;
 
 use tauri::{AppHandle, Manager, RunEvent, WindowEvent};
@@ -19,9 +19,20 @@ use tauri::{AppHandle, Manager, RunEvent, WindowEvent};
 const EXIT_LIMIT: Duration = Duration::from_secs(5);
 
 fn main() {
-    // 開発時だけの置き場所（engine の [app] data_dir と同じ）。配布する形は後の段階で足す
-    let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../data");
-    tauri::Builder::default()
+    let context = tauri::generate_context!();
+    let place = place::Place::find(&context.config().identifier).expect("LiveDub を起動できませんでした");
+    let mut builder = tauri::Builder::default();
+    if place.installed() {
+        // アイコンを2回押しても1つだけ動かす（2つ動くと、音量の上げ下げがぶつかる）。ほかの plugin より先に入れる
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+        }));
+    }
+    let data = place.data.clone();
+    builder
         .plugin(hotkey::plugin())
         .manage(hotkey::Hotkey::default())
         .manage(sidecar::Sidecar::default())
@@ -39,10 +50,10 @@ fn main() {
         ])
         .setup(move |app| {
             overlay::create(app.handle(), data.join("overlay.json"));
-            sidecar::start(app.handle());
+            sidecar::start(app.handle(), place);
             Ok(())
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("LiveDub を起動できませんでした")
         .run(|app, event| match event {
             RunEvent::WindowEvent { label, event: WindowEvent::CloseRequested { .. }, .. } if label == "main" => {

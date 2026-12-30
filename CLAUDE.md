@@ -72,6 +72,9 @@ npm --prefix ../ui test          # 画面の、字幕の並べ方とグラフの
 cd src-tauri
 cargo test
 cargo run --example capture_probe -- chrome.exe   # アプリ単位の録音の確認（--exclude で「以外の全部」）
+
+# インストーラー（リポジトリの直下で。--pack-only は部品を集めて動くかを確かめるところまで）
+uv run --no-project tools/build_installer.py
 ```
 
 ## 進め方

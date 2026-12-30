@@ -18,6 +18,7 @@ import socket
 import sys
 from pathlib import Path
 
+from .carry_over import CarryOverError, carry_over
 from .config import Config, ConfigError, load_config
 from .engines.base import EngineError
 from .exports import ExportError
@@ -53,6 +54,8 @@ def build_parser() -> argparse.ArgumentParser:
     again.add_argument("--session", type=int, required=True)
     again.add_argument("--think", default="auto", help="カンマ区切り（例 low,medium）")
     again.add_argument("--mode", default="full,summary", help="full（通常の訳）、summary（要約訳）。カンマ区切り")
+    carry = sub.add_parser("carry-over", help="別の場所の記録（履歴、設定、用語集、保存した音声）をコピーする。元は残す")
+    carry.add_argument("--from", dest="source_dir", type=Path, required=True, metavar="フォルダー")
     check = sub.add_parser("check", help="GPU、faster-whisper、Ollama、AivisSpeech を確かめる")
     check.add_argument("--json", action="store_true")
     kinds = sub.add_parser("bench", help="エンジンの速さを測る").add_subparsers(dest="kind", required=True)
@@ -209,6 +212,9 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         config = load_config(args.config, args.set)
+        if args.command == "carry-over":
+            carry_over(args.source_dir, config.data_dir)
+            return 0
         config = load_config(args.config, args.set, read_saved(config.data_dir / "livedub.sqlite"))
         if args.command == "check":
             from .check import run_checks, to_json, to_text
@@ -258,7 +264,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.source:
             return run_file(config, args)
         return serve(config, args.port)
-    except (ConfigError, EngineError, ExportError) as e:
+    except (ConfigError, EngineError, ExportError, CarryOverError) as e:
         print(f"エラー: {e}", file=sys.stderr)
         return 1
 

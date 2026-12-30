@@ -1,0 +1,14 @@
+{
+  "mainBinaryName": "LiveDub",
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "publisher": "LiveDub",
+    "shortDescription": "英語の音声を日本語で読み上げる",
+    "resources": { "target/pack/": "./" },
+    "windows": {
+      "webviewInstallMode": { "type": "skip" },
+      "nsis": { "installMode": "currentUser", "languages": ["Japanese"], "compression": "zlib" }
+    }
+  }
+}

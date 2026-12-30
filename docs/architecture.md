@@ -59,6 +59,7 @@ live-dub/
 │  │  └─ src-tauri/
 │  │     ├─ src/
 │  │     │  ├─ main.rs
+│  │     │  ├─ place.rs          # 開発時とインストール版の、ファイルの置き場所。記録の引き継ぎ
 │  │     │  ├─ sidecar.rs        # engine の起動・監視・終了
 │  │     │  ├─ capture/
 │  │     │  │  ├─ mod.rs         # 録音の共通部分、engine へ送る処理
@@ -72,7 +73,8 @@ live-dub/
 │  │     │  ├─ overlay.rs        # 字幕の小窓（枠なし・半透明）。場所と大きさを覚える
 │  │     │  └─ hotkey.rs         # 全体のショートカット（読み上げの一時停止）
 │  │     ├─ examples/capture_probe.rs  # アプリ単位の録音の確認用
-│  │     └─ tauri.conf.json
+│  │     ├─ tauri.conf.json
+│  │     └─ tauri.bundle.conf.json  # インストーラーを作るときだけ重ねる設定
 │  └─ ui/                        # Next.js
 │     ├─ app/                    # 画面（main, overlay, history, settings, measure）
 │     ├─ components/
@@ -90,6 +92,7 @@ live-dub/
 │  │  ├─ recording.py            # 読み上げた音声の保存と、1本の WAV への書き出し
 │  │  ├─ settings.py             # 画面で変えられる設定
 │  │  ├─ models.py               # 文字起こしのモデルの有無とダウンロード（外へ通信するのはここだけ）
+│  │  ├─ carry_over.py           # インストール版が、開発版の記録を引き継ぐ
 │  │  ├─ check.py                # 疎通確認（CLI と /api/check で共用）
 │  │  ├─ bench.py                # エンジン単体の速さ（measurement.md M2）
 │  │  ├─ report.py               # セッションの遅れと内訳（M1）を文字で出す
@@ -121,6 +124,7 @@ live-dub/
 │  │  └─ export.py               # SRT / Markdown
 │  └─ tests/
 ├─ tools/
+│  ├─ build_installer.py         # インストーラーを作る（§3.1）
 │  ├─ livecaptions_dump.py       # ライブキャプションの字幕を書き出す（比較用。measurement.md）
 │  ├─ wer.py                     # 単語誤り率の計算
 │  └─ bench_sentences_{en,ja}.txt  # bench 用の文（各 50 文）
@@ -148,6 +152,22 @@ live-dub/
 - 保存してある Hugging Face のログイン情報と利用状況は送らない（`token=False`、`HF_HUB_DISABLE_TELEMETRY`）。
 - huggingface_hub 2.8 は、別のプロセスが途中まで取ったファイルの続きを取らない（毎回別の名前で作る）。残すと最大 3GB が使われないまま残るので、やめたときと次に始めるときに消す。通信が一時的に切れたときは、同じプロセスの中で続きから取る。
 - ほかのときは `local_files_only` で読むので、通信しない。
+
+### 3.1 インストール版
+
+`uv run --no-project tools/build_installer.py` で作る（NSIS）。管理者の権限は要らず、本人のフォルダーだけに入る。
+
+| 置くもの | 場所 |
+|---|---|
+| アプリ本体 | `%LOCALAPPDATA%\LiveDub`。`LiveDub.exe` の隣に `python/`（Python 本体と部品）、`engine/`、`config/` を、リポジトリと同じ並びで置く |
+| 記録（履歴、設定、用語集、保存した音声、engine のログ） | `%LOCALAPPDATA%\local.livedub.desktop\data`。インストール先と分けて、更新で消えないようにする |
+| 文字起こしのモデル | Hugging Face の共通の置き場所（開発版と同じ。入れ直さなくてよい） |
+
+- **入れないもの：** 文字起こしのモデル、Ollama、AivisSpeech。はじめて開いたときに案内する（ui-spec.md §6）。WebView2 は Windows 11 に入っているものを使い、インストーラーからは取りに行かない。
+- **engine の動かし方：** `python.exe -I -B -m livedub.main`。`-I` で、この PC に入っているほかの Python の設定や部品を混ぜない。`-B` で、インストール先に書き込まない。
+- **記録の引き継ぎ：** はじめて開いたとき、組み立てた PC の開発版の `data/` に記録があれば、引き継ぐかを聞く。「はい」ならコピーし（`livedub-engine carry-over`）、元は残す。一度答えたら、もう聞かない。
+- **二重起動：** すでに開いていれば、その窓を手前に出す。2つ動くと、音量の上げ下げがぶつかるため。開発版とインストール版は別のものとして動くので、同時に開かない。
+- **ログ：** `engine.log`（前回の分は `engine.old.log`）。字幕や訳の文は書かない。
 
 ## 4. Rust と engine のやりとり
 

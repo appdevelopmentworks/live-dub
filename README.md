@@ -23,6 +23,15 @@ PC の音（アプリ単位で拾う） → faster-whisper（文字起こし） 
 | `docs/roadmap.md` | 開発の順番（段階0〜6） |
 | `config/livedub.example.toml` | 設定の初期値 |
 
+## インストーラーを作る（Windows）
+
+```powershell
+cd C:\Dev\live-dub
+uv run --no-project tools/build_installer.py
+```
+
+`apps/desktop/src-tauri/target/release/bundle/nsis/` にできる。くわしくは `docs/architecture.md` §3.1。
+
 ## 始め方
 
 1. このフォルダの中身を `C:\Dev\live-dub` にそのまま置く。

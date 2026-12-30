@@ -5,12 +5,14 @@
 //! ジョブは LiveDub が強制終了されたときも OS が閉じるので、engine は残らない。
 
 use std::io::{BufRead, BufReader};
-use std::path::Path;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
+
+use crate::place::Place;
 
 /// apps/ui/lib/engine.ts の EngineState と同じ形
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -24,11 +26,12 @@ pub enum EngineState {
 pub struct Sidecar {
     state: Mutex<EngineState>,
     tree: Mutex<Option<ProcessTree>>,
+    closing: AtomicBool,
 }
 
 impl Default for Sidecar {
     fn default() -> Self {
-        Self { state: Mutex::new(EngineState::Starting), tree: Mutex::new(None) }
+        Self { state: Mutex::new(EngineState::Starting), tree: Mutex::new(None), closing: AtomicBool::new(false) }
     }
 }
 
@@ -41,8 +44,19 @@ impl Sidecar {
     }
 
     pub fn stop(&self) {
-        // ProcessTree を捨てると、中のプロセスが全部終わる
-        self.tree.lock().unwrap().take();
+        let mut tree = self.tree.lock().unwrap();
+        self.closing.store(true, Ordering::Relaxed);
+        tree.take(); // 捨てると、中のプロセスが全部終わる
+    }
+
+    /// 終わるときまで預かる。もう終わり始めていたら、預からずに止めて false を返す。
+    fn keep(&self, new: ProcessTree) -> bool {
+        let mut tree = self.tree.lock().unwrap();
+        let open = !self.closing.load(Ordering::Relaxed);
+        if open {
+            *tree = Some(new);
+        }
+        open
     }
 }
 
@@ -61,53 +75,43 @@ fn parse_port(line: &str) -> Option<u16> {
     line.trim().strip_prefix("PORT=")?.parse().ok().filter(|p| *p != 0)
 }
 
-fn engine_command() -> Command {
-    // 開発時だけの起動方法。配布する形（組み込みの実行ファイル）は後の段階で足す
-    let engine_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../engine");
-    let mut cmd = Command::new("uv");
-    cmd.args(["run", "livedub-engine", "--port", "0"])
-        .current_dir(engine_dir)
-        .env("PYTHONUTF8", "1")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::inherit());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        cmd.creation_flags(CREATE_NO_WINDOW);
-    }
-    cmd
-}
-
-pub fn start(app: &AppHandle) {
-    let (mut child, tree) = match spawn(engine_command()) {
-        Ok(started) => started,
-        Err(message) => return set_state(app, EngineState::Stopped { message }),
-    };
-    let stdout = child.stdout.take().expect("標準出力はパイプにしてある");
-    *app.state::<Sidecar>().tree.lock().unwrap() = Some(tree);
-
+/// すぐ返る。インストール版をはじめて開いたときは、先に記録を引き継ぐかを聞く。
+pub fn start(app: &AppHandle, place: Place) {
     let app = app.clone();
     std::thread::spawn(move || {
-        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-            if let Some(port) = parse_port(&line) {
-                set_state(&app, EngineState::Ready { port });
-            }
-        }
-        // 標準出力が閉じた＝engine が終わった
-        let code = child.wait().ok().and_then(|s| s.code());
-        let code = code.map_or("不明".to_string(), |c| c.to_string());
-        let message = format!("engine が止まりました（終了コード {code}）。LiveDub を起動し直してください");
-        set_state(&app, EngineState::Stopped { message });
+        place.offer_carry_over();
+        let state = run(&app, &place);
+        set_state(&app, state);
     });
+}
+
+/// engine を動かし、終わるまで待つ。
+fn run(app: &AppHandle, place: &Place) -> EngineState {
+    let (mut child, tree) = match spawn(place.engine()) {
+        Ok(started) => started,
+        Err(message) if place.installed() => return EngineState::Stopped { message: format!("{message}。LiveDub を入れ直してください") },
+        Err(message) => return EngineState::Stopped { message: format!("{message}（uv が入っているか確かめてください）") },
+    };
+    let stdout = child.stdout.take().expect("標準出力はパイプにしてある");
+    if !app.state::<Sidecar>().keep(tree) {
+        return EngineState::Stopped { message: "終了しています".to_string() };
+    }
+    for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+        if let Some(port) = parse_port(&line) {
+            set_state(app, EngineState::Ready { port });
+        }
+    }
+    // 標準出力が閉じた＝engine が終わった
+    let code = child.wait().ok().and_then(|s| s.code());
+    let code = code.map_or("不明".to_string(), |c| c.to_string());
+    EngineState::Stopped { message: format!("engine が止まりました（終了コード {code}）。LiveDub を起動し直してください") }
 }
 
 fn spawn(mut cmd: Command) -> Result<(Child, ProcessTree), String> {
     let tree = ProcessTree::new()?;
     let mut child = cmd
         .spawn()
-        .map_err(|e| format!("engine を起動できません（uv が入っているか確かめてください）: {e}"))?;
+        .map_err(|e| format!("engine を起動できません: {e}"))?;
     if let Err(e) = tree.add(&child) {
         // まとめて止められないまま動かすと残ってしまうので、ここでやめる
         let _ = child.kill();
@@ -157,6 +161,7 @@ impl ProcessTree {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::process::Stdio;
 
     #[test]
     fn port_line() {
@@ -175,6 +180,21 @@ mod tests {
             json(EngineState::Stopped { message: "x".into() }),
             serde_json::json!({"status": "stopped", "message": "x"})
         );
+    }
+
+    /// 起動の途中で窓を閉じても、engine は残らない。
+    #[cfg(windows)]
+    #[test]
+    fn engine_started_while_closing_is_stopped() {
+        let sidecar = Sidecar::default();
+        sidecar.stop();
+        let mut cmd = Command::new("cmd");
+        cmd.args(["/c", "ping -n 30 127.0.0.1"]).stdout(Stdio::null());
+        let (mut child, tree) = spawn(cmd).unwrap();
+        let start = std::time::Instant::now();
+        assert!(!sidecar.keep(tree));
+        child.wait().unwrap();
+        assert!(start.elapsed().as_secs() < 5);
     }
 
     /// 孫プロセスの標準出力が閉じる＝孫まで終わった、で確かめる。
