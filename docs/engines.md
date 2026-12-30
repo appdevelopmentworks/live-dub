@@ -53,6 +53,16 @@
 |---|---|---|---|
 | A3 | large-v3-turbo、distil 系のモデルとの精度の差（速さは測った。turbo は 5 秒の区切りで 0.06 秒、翻訳と重なって 0.24 秒） | measurement の M4 | 2 |
 | A4 | ライブキャプションとの精度の差（公開の比較は見つからなかった） | measurement の M4 | 2 |
+| A5 | mlx-whisper の速さ（M2）と、聞き直しをしないことの精度への影響 | `docs/mac.md` §5、measurement の M4 | 6 |
+
+### Mac：mlx-whisper
+
+- mlx-whisper 0.4.3 ＋ mlx 0.33。**macOS 15 以降**向けにしか配られていない。torch も入れようとするが、使うのはモデルの形を変えるときだけなので入れない（`pyproject.toml` の `override-dependencies`）。
+- 複数の候補を比べる探し方（beam）はない（`beam_size` を渡すとエラー）。
+- モデルの名前をそのまま渡すと、手元にないとき**勝手にダウンロードする**。必ずフォルダーを渡す。
+- `mlx_whisper.transcribe` で語の時刻を取ると、最後の語のあとの余りを文字起こしし直す（faster-whisper と同じ）。2 秒の音で文が 4 つ返った。その下の関数（`decode` と `add_word_timestamps`）を直接使う。
+- 語の時刻の計算は、初めの1回だけ準備に数秒かかる。モデルを読み込むときに済ませる。
+- テストは、その場で作る小さな乱数のモデルで本物の mlx を動かす。Windows でも `mlx` と `mlx-cpu` を入れれば動く（ふだんの Windows の環境には入れないので、飛ばされる）。
 
 出典：GitHub ufal/whisper_streaming、ufal/SimulStreaming、論文「Turning Whisper into Real-Time Transcription System」（arXiv 2307.14743）。
 
@@ -116,4 +126,4 @@
 | TTS | VOICEVOX ENGINE | VOICEVOX 互換（:50021）。AivisSpeech と同じコード | 声の好みで |
 | LLM | LM Studio、Muse Inference | OpenAI 互換の `/v1/chat/completions` | Ollama より速い場合の比較用 |
 | ASR | SimulStreaming | 段階5で必要なら | 遅れを詰めたいとき |
-| ASR | mlx-whisper | 段階6（Mac） | Mac で GPU を使うため |
+| ASR | mlx-whisper | `[asr] engine = "auto"` で Mac なら使う | Mac で GPU を使うため |

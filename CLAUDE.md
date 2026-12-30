@@ -31,7 +31,8 @@ PC から出ている英語の音声を、アプリ単位で直接拾い、faste
 5. `docs/ui-spec.md` — 画面
 6. `docs/measurement.md` — 遅れと精度の測り方
 7. `docs/roadmap.md` — 開発の順番と、各段階で確かめること
-8. `config/livedub.example.toml` — 設定の初期値
+8. `docs/mac.md` — Mac で動かす手順
+9. `config/livedub.example.toml` — 設定の初期値
 
 ## 技術スタック
 

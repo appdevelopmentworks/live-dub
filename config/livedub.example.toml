@@ -153,7 +153,7 @@ goal_drift_sec = 2.0               # 最初の5分から最後の5分までの�
 rating_sentences = 30              # M5：1つのセッションから選んで点を付ける文の数
 goal_rating = 4.0                  # M5 の目安：点の平均
 listen_sentences = 10              # M6：聞く文の数（tools/bench_sentences_ja.txt の初めから）
-listen_speeds = [1.0, 1.25, 1.5]   # M6：聞く速さ
+listen_speeds = [1.0, 1.25, 1.5, 1.6, 1.7]   # M6：聞く速さ
 
 [overlay]
 enabled = true

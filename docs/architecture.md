@@ -115,6 +115,7 @@ live-dub/
 │  │  ├─ engines/
 │  │  │  ├─ base.py              # AsrEngine / LlmEngine / TtsEngine の共通インターフェース
 │  │  │  ├─ asr_faster_whisper.py
+│  │  │  ├─ asr_mlx_whisper.py   # Mac 用
 │  │  │  ├─ llm_ollama.py
 │  │  │  ├─ llm_openai_compat.py # LM Studio など
 │  │  │  ├─ tts_voicevox_compat.py  # AivisSpeech と VOICEVOX
@@ -333,7 +334,7 @@ CREATE TABLE heard (           -- 読む速さの評価（M6）
 
 ## 7. Mac への持ち出し（段階6の前提）
 
-- 取り込み：ScreenCaptureKit の音声取り込み（アプリ単位で選べる）を Rust から使う。`capture/mac_sck.rs` を足すだけで済むよう、OS ごとの録音は `record` という同じ形の関数にしてある。
-- 文字起こし：faster-whisper は Mac で GPU が効かないので、`asr_mlx_whisper.py` を足す。
+- 取り込み：Core Audio のプロセスタップ（アプリ単位で選べ、元の音も消せる）を Rust から使う。だめなら ScreenCaptureKit。1つファイルを足すだけで済むよう、OS ごとの録音は `record` という同じ形の関数にしてある。
+- 文字起こし：faster-whisper は Mac で GPU が効かないので、`asr_mlx_whisper.py` を使う（`[asr] engine = "auto"` が選ぶ）。
 - 翻訳：24GB では muse-glimmer-1.5（19GB）と他を同時に載せるのは厳しい見込み。軽いモデルを設定で選ぶ。
 - 読み上げ：AivisSpeech は Mac 版がある。再生と音量操作は Mac 用を別に作る（ダッキングは最初は無しでもよい）。
