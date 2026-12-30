@@ -5,6 +5,7 @@ livedub-engine --source file --file X  ファイルを実時間で流し、訳�
 livedub-engine report                 セッションの遅れと内訳（M1）
 livedub-engine voice                  保存した読み上げの音声を、1本の WAV にする
 livedub-engine subtitles --format F   字幕を書き出す（srt-ja、srt-en、srt-both、md）
+livedub-engine retranslate --session N  評価する文を、いまの設定で訳し直す（M5）
 livedub-engine check                  疎通確認
 livedub-engine bench asr|llm|tts|all  エンジン単体の速さを測る
 """
@@ -48,6 +49,10 @@ def build_parser() -> argparse.ArgumentParser:
     text = sub.add_parser("subtitles", help="字幕を SRT か Markdown で書き出す")
     text.add_argument("--session", type=int, help="省略時は直近")
     text.add_argument("--format", choices=["srt-ja", "srt-en", "srt-both", "md"], default="srt-ja")
+    again = sub.add_parser("retranslate", help="測定画面で点を付ける文を、いまの設定で訳し直す（M5）")
+    again.add_argument("--session", type=int, required=True)
+    again.add_argument("--think", default="auto", help="カンマ区切り（例 low,medium）")
+    again.add_argument("--mode", default="full,summary", help="full（通常の訳）、summary（要約訳）。カンマ区切り")
     check = sub.add_parser("check", help="GPU、faster-whisper、Ollama、AivisSpeech を確かめる")
     check.add_argument("--json", action="store_true")
     kinds = sub.add_parser("bench", help="エンジンの速さを測る").add_subparsers(dest="kind", required=True)
@@ -170,6 +175,33 @@ def run_file(config: Config, args: argparse.Namespace) -> int:
     return 0
 
 
+def run_retranslate(config: Config, args: argparse.Namespace) -> int:
+    from . import bench
+    from .history import find_session
+    from .measure import TRANSLATED, retranslate
+    from .store import open_store
+
+    modes = args.mode.split(",")
+    if not set(modes) <= set(TRANSLATED):
+        raise ConfigError("--mode には full と summary を指定してください")
+    store = open_store(config)
+    try:
+        find_session(store, args.session)
+        with bench.restore_llm(config):
+            for setting in args.think.split(","):
+                llm, think = bench.load_llm(config, setting)
+                try:
+                    done, failed = retranslate(config, store, args.session, llm, str(think).lower(), modes)
+                finally:
+                    llm.close()
+                print(f"{config['llm']['model']}・think {str(think).lower()}：{done} 件を訳し直しました"
+                      + (f"（訳せなかった {len(failed)} 件：{'、'.join(sorted(set(failed)))}）" if failed else ""), flush=True)
+    finally:
+        store.close()
+    print("測定画面でこのセッションを開くと、続けて点を付けられます")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         if not stream.isatty() and hasattr(stream, "reconfigure"):
@@ -189,6 +221,8 @@ def main(argv: list[str] | None = None) -> int:
             from . import bench
 
             return bench.run(config, args)
+        if args.command == "retranslate":
+            return run_retranslate(config, args)
         if args.command == "report":
             from .report import report
             from .store import Store

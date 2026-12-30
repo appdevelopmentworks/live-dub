@@ -19,7 +19,7 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from .. import __version__, history
+from .. import __version__, history, measure
 from ..check import run_checks, to_json
 from ..config import Config, ConfigError
 from ..engines.base import EngineError, EngineUnavailable, TtsStyle, pick_style
@@ -46,6 +46,21 @@ class TermBody(BaseModel):
 
 class PreviewBody(BaseModel):
     fastest: bool = False  # 「最大の速さ」で読む
+
+
+class RatingBody(BaseModel):
+    utterance_id: int
+    translations: list[int]  # 言葉が同じ訳には、まとめて同じ点を付ける
+    score: int
+
+
+class ListenBody(BaseModel):
+    index: int
+    speed: float
+
+
+class HeardBody(ListenBody):
+    result: str
 
 
 class StartBody(BaseModel):
@@ -245,6 +260,67 @@ def create_app(config: Config, manager: SessionManager | None = None, hub: Hub |
             return act(lambda: manager.delete_session(session_id))
         except ExportError as e:
             raise HTTPException(400, str(e)) from e
+
+    def found(action: Callable[[], Any], status: int = 404) -> Any:
+        try:
+            return action()
+        except Busy as e:
+            raise HTTPException(409, str(e)) from e
+        except ExportError as e:
+            raise HTTPException(status, str(e)) from e
+
+    @app.get("/api/sessions/{session_id}/measure")
+    def session_measure(session_id: int) -> dict[str, Any]:
+        """遅れの集計（M1）。"""
+        return found(lambda: measure.view(config, manager.store, session_id))
+
+    @app.post("/api/sessions/{session_id}/times")
+    def times(session_id: int) -> dict[str, Any]:
+        """文ごとの全時刻を、CSV で書き出し先のフォルダーに作る。"""
+        return {"path": str(found(lambda: measure.export_times(config, manager.store, session_id), 400))}
+
+    def rating(session_id: int) -> dict[str, Any]:
+        manager.require_finished(session_id, "評価できません")
+        return measure.rating(config, manager.store, session_id)
+
+    @app.get("/api/sessions/{session_id}/ratings")
+    def ratings(session_id: int) -> dict[str, Any]:
+        """訳の評価（M5）。"""
+        return found(lambda: rating(session_id))
+
+    @app.put("/api/sessions/{session_id}/ratings")
+    def rate(session_id: int, body: RatingBody) -> dict[str, Any]:
+        found(lambda: measure.rate(config, manager.store, session_id, body.utterance_id, body.translations, body.score), 400)
+        return found(lambda: rating(session_id))
+
+    def voice_now() -> tuple[str, str]:
+        tts = config["tts"]
+        s = attempt(lambda: pick_style(list_styles(config), tts["speaker_name"], tts["style_name"]))
+        return s.speaker_name, s.style_name
+
+    @app.get("/api/listening")
+    def listening() -> dict[str, Any]:
+        """いまの声での、読む速さの評価（M6）。"""
+        return measure.listening(config, manager.store, voice_now())
+
+    @app.post("/api/listening/play")
+    def listen(body: ListenBody) -> dict[str, Any]:
+        """読み終わったら返る。"""
+        text = found(lambda: measure.listen_sentence(config, body.index, body.speed), 400)
+        attempt(lambda: manager.say(text, body.speed))
+        return {"ok": True}
+
+    @app.put("/api/listening")
+    def heard(body: HeardBody) -> dict[str, Any]:
+        voice = voice_now()
+        found(lambda: measure.heard(config, manager.store, voice, body.index, body.speed, body.result), 400)
+        return measure.listening(config, manager.store, voice)
+
+    @app.delete("/api/listening")
+    def forget_heard() -> dict[str, Any]:
+        voice = voice_now()
+        measure.forget_heard(manager.store, voice)
+        return measure.listening(config, manager.store, voice)
 
     @app.get("/api/glossary")
     def glossary() -> list[dict[str, str]]:

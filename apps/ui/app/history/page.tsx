@@ -6,14 +6,13 @@ import {
   type EngineState, type PastLine, type PastSession, type SubtitleFormat,
   deleteSession, exportSubtitles, exportVoice, fetchLines, fetchSessions, reason, watchEngine,
 } from "../../lib/engine";
-import { clock, duration } from "../../lib/time";
+import { clock, date, duration } from "../../lib/time";
+import { SessionList } from "../session-list";
 
 const FORMATS: [SubtitleFormat, string][] = [
   ["srt-ja", "SRT（日本語）"], ["srt-en", "SRT（英語）"], ["srt-both", "SRT（両方）"], ["md", "Markdown"],
 ];
 const MARK: Record<string, string> = { summary: "要約", skipped: "省略", untranslated: "訳せませんでした", unspoken: "読み上げなし" };
-
-const date = (iso: string) => new Date(iso).toLocaleString("ja-JP", { dateStyle: "medium", timeStyle: "short" });
 
 function Detail({ port, session, onBack, onDeleted }: {
   port: number; session: PastSession; onBack: () => void; onDeleted: () => void;
@@ -122,22 +121,7 @@ export default function HistoryPage() {
       {engine.status === "stopped" && <p className="message fail" role="alert">{engine.message}</p>}
       {failure && <p className="message fail" role="alert">{failure}</p>}
       {!sessions && !failure && engine.status !== "stopped" && <p className="message" role="status">読み込んでいます…</p>}
-      {sessions?.length === 0 && <p className="message">まだ記録がありません</p>}
-      {sessions && sessions.length > 0 && (
-        <ul className="sessions">
-          {sessions.map((s) => (
-            <li key={s.id}>
-              <button type="button" onClick={() => setOpen(s)}>
-                <strong>{date(s.started_at)}</strong>
-                <span className="name">{s.source_name}{s.note && `（${s.note}）`}</span>
-                <span className="detail">
-                  {duration(s.sec)}・{s.sentences} 文{s.lag_sec !== null && `・遅れ ${s.lag_sec.toFixed(1)} 秒`}{s.voices > 0 && "・音声あり"}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+      {sessions && <SessionList sessions={sessions} onOpen={setOpen} />}
     </main>
   );
 }

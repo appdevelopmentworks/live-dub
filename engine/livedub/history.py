@@ -38,14 +38,14 @@ def sessions(config: Config, store: Store) -> list[dict[str, Any]]:
             for s in store.sessions()]
 
 
-def _find(store: Store, session_id: int) -> dict[str, Any]:
+def find_session(store: Store, session_id: int) -> dict[str, Any]:
     if session_id < 1 or (found := store.session(session_id)) is None:
         raise ExportError(f"セッション {session_id} の記録がありません")
     return found
 
 
 def lines(store: Store, session_id: int) -> list[dict[str, Any]]:
-    _find(store, session_id)
+    find_session(store, session_id)
     return [{"id": u["id"], "start_ms": u["src_start_ms"], "en": u["src_text"], "ja": u["ja_text"], "mode": u["mode"]}
             for u in store.utterances(session_id)]
 
@@ -53,7 +53,7 @@ def lines(store: Store, session_id: int) -> list[dict[str, Any]]:
 def export_subtitles(config: Config, store: Store, session_id: int, kind: str) -> Path:
     if kind not in SUFFIX:
         raise ExportError(f"書き出せない形式です: {kind}")
-    session, rows = _find(store, session_id), store.utterances(session_id)
+    session, rows = find_session(store, session_id), store.utterances(session_id)
     text = to_markdown(session, rows) if kind == "md" else to_srt(rows, kind, config["export"]["min_cue_sec"])
     if not rows or not text:
         raise ExportError("このセッションには、書き出す字幕がありません")
@@ -62,7 +62,7 @@ def export_subtitles(config: Config, store: Store, session_id: int, kind: str) -
 
 def delete(config: Config, store: Store, session_id: int) -> None:
     """記録と文ごとの WAV を消す。ほかのファイル（書き出したものなど）には触らない。"""
-    _find(store, session_id)
+    find_session(store, session_id)
     folder = session_dir(config, session_id)
     try:
         for p in _voices(config, session_id):

@@ -215,7 +215,11 @@ WebSocket `/ws/events`。JSON。
 | GET/DELETE | `/api/sessions/{id}` | 字幕の全文、記録と文ごとの音声を消す（動いているものは 409） |
 | POST | `/api/sessions/{id}/export?format=srt-ja|srt-en|srt-both|md` | 字幕を書き出し先のフォルダーに作る |
 | POST | `/api/sessions/{id}/voice` | 保存した読み上げを1本の WAV にする（動いている間は 409） |
-| GET | `/api/sessions/{id}/lag` | 遅れの集計（measurement 画面用） |
+| GET | `/api/sessions/{id}/measure` | 遅れの集計と、文ごとの遅れ |
+| POST | `/api/sessions/{id}/times` | 文ごとの全時刻を CSV で書き出し先のフォルダーに作る |
+| GET/PUT | `/api/sessions/{id}/ratings` | 評価する訳と結果、点を付ける（動いているものは 409） |
+| GET/PUT/DELETE | `/api/listening` | いまの声での読む速さの評価。PUT は答えを残す、DELETE はその声の答えを消す |
+| POST | `/api/listening/play` | 評価する文を1つ読む。読み終わったら返る（動いている間は 409） |
 
 ## 5. DB（SQLite）
 
@@ -259,12 +263,25 @@ CREATE TABLE utterances (      -- 訳と読み上げの単位（文）
 
 CREATE TABLE glossary (en TEXT PRIMARY KEY COLLATE NOCASE, ja TEXT NOT NULL, note TEXT NOT NULL DEFAULT '');
 
-CREATE TABLE ratings (         -- 訳の評価（measurement.md）
-  utterance_id INTEGER PRIMARY KEY, score INTEGER, comment TEXT
+CREATE TABLE translations (    -- あとから訳し直したもの（retranslate コマンド）
+  id INTEGER PRIMARY KEY, utterance_id INTEGER, model TEXT, think TEXT,
+  mode TEXT,                   -- full | summary
+  ja_text TEXT, created_at TEXT, UNIQUE (utterance_id, model, think, mode)
+);
+
+CREATE TABLE ratings (         -- 訳の評価（M5）
+  utterance_id INTEGER, translation_id INTEGER,   -- translation_id が 0 なら、動かしたときの訳
+  score INTEGER, rated_at TEXT, PRIMARY KEY (utterance_id, translation_id)
+);
+
+CREATE TABLE heard (           -- 読む速さの評価（M6）
+  speaker_name TEXT, style_name TEXT, speed REAL, text TEXT,
+  result TEXT,                 -- ok | partly | no
+  heard_at TEXT, PRIMARY KEY (speaker_name, style_name, speed, text)
 );
 ```
 
-`ratings` はまだない（測定画面と一緒に足す）。用語集の例を写したかどうかは `PRAGMA user_version`（1 なら済み）で見分ける。使った設定はセッションごとに `settings_json` に写す。
+用語集の例を写したかどうかは `PRAGMA user_version`（1 なら済み）で見分ける。使った設定はセッションごとに `settings_json` に写す。
 
 設定は、toml の初期値、`settings` 表（画面で変えたもの）、コマンドの `--set` の順に重ねる。動いている間に変えた設定は、次の開始から効く。ただし声と速さ（`tts` の `speaker_name`、`style_name`、`base_speed`、`max_speed`）は、次に合成する文から効く（`settings_json` に残るのは、始めたときの値。文ごとの速さは `utterances.speed` に残る）。翻訳モデルを変えたら、前のモデルは次に使うときに GPU から降ろす。
 

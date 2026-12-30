@@ -55,6 +55,7 @@ uv run livedub-engine --port 0   # サーバーだけを起動
 uv run livedub-engine --source file --file ..\samples\lecture01.wav
 uv run livedub-engine report     # 直近のセッションの遅れと内訳（M1）
 uv run livedub-engine subtitles --format srt-ja   # 直近のセッションの字幕を書き出す（srt-en、srt-both、md も）
+uv run livedub-engine retranslate --session 50   # 測定画面で点を付ける文を、いまの設定で訳し直す（M5）
 uv run livedub-engine voice      # 保存した読み上げの音声を、1本の WAV にする（保存は --set voice.save=true か設定画面で）
 
 # エンジン単体の速さ（docs/measurement.md M2。結果は data/bench/ に残る）
@@ -67,7 +68,7 @@ uv run livedub-engine bench all --file ..\samples\lecture01.wav
 cd apps/desktop
 npm install
 npm run tauri dev
-npm --prefix ../ui test          # 画面の、字幕の並べ方のテスト
+npm --prefix ../ui test          # 画面の、字幕の並べ方とグラフの計算のテスト
 cd src-tauri
 cargo test
 cargo run --example capture_probe -- chrome.exe   # アプリ単位の録音の確認（--exclude で「以外の全部」）

@@ -127,3 +127,13 @@ def test_history_from_the_screen(client, downloads):  # noqa: F811
     assert client.post(f"/api/sessions/{sid}/export?format=zip").status_code == 400
     assert client.delete(f"/api/sessions/{sid}", headers=UI).status_code == 200
     assert client.get("/api/sessions").json() == [] and client.get(f"/api/sessions/{sid}").status_code == 404
+
+
+def test_reading_from_many_threads_at_once(filled):
+    """画面は同時にいくつも問い合わせる。結果を読み終わる前に、別の問い合わせに割り込まれてはいけない。"""
+    from concurrent.futures import ThreadPoolExecutor
+
+    _, store, (a, b) = filled
+    want = {i: (store.session(i), store.utterances(i)) for i in (a, b)}
+    with ThreadPoolExecutor(16) as pool:
+        assert all(pool.map(lambda i: (store.session(i), store.utterances(i)) == want[i], [a, b] * 1000))

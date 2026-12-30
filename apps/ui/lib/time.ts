@@ -10,3 +10,5 @@ export function duration(sec: number): string {
   const s = Math.round(sec);
   return s < 60 ? `${s}秒` : `${Math.floor(s / 60)}分${s % 60}秒`;
 }
+
+export const date = (iso: string) => new Date(iso).toLocaleString("ja-JP", { dateStyle: "medium", timeStyle: "short" });

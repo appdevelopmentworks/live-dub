@@ -146,6 +146,15 @@ recover_after_utterances = 2
 retry_sec = 10                     # Ollama や AivisSpeech が落ちたとき、つなぎ直す間隔
 lag_window = 5                     # 画面に出す遅れは、直近この文数の中央値
 
+[measure]                          # 測定画面（docs/measurement.md）
+goal_median_sec = 3.0              # M1 の目安：遅れの中央値
+goal_p90_sec = 4.0                 # 9割の値
+goal_drift_sec = 2.0               # 最初の5分から最後の5分までの増え方
+rating_sentences = 30              # M5：1つのセッションから選んで点を付ける文の数
+goal_rating = 4.0                  # M5 の目安：点の平均
+listen_sentences = 10              # M6：聞く文の数（tools/bench_sentences_ja.txt の初めから）
+listen_speeds = [1.0, 1.25, 1.5]   # M6：聞く速さ
+
 [overlay]
 enabled = true
 always_on_top = true

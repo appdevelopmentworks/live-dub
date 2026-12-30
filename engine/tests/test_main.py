@@ -10,8 +10,8 @@ from livedub.api import routes
 from livedub.check import CheckItem
 
 
-def test_port_is_first_stdout_line_and_logs_go_to_stderr():
-    p = subprocess.Popen([sys.executable, "-m", "livedub.main", "--port", "0"],
+def test_port_is_first_stdout_line_and_logs_go_to_stderr(tmp_path):
+    p = subprocess.Popen([sys.executable, "-m", "livedub.main", "--set", f"app.data_dir={tmp_path}", "--port", "0"],
                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8")
     try:
         line = p.stdout.readline().strip()
@@ -35,9 +35,9 @@ def test_api(config, monkeypatch):
 
 
 @pytest.mark.parametrize("status,code", [("ok", 0), ("warn", 0), ("fail", 1)])
-def test_check_exit_code(monkeypatch, status, code):
+def test_check_exit_code(monkeypatch, tmp_path, status, code):
     monkeypatch.setattr("livedub.check.run_checks", lambda c: [CheckItem("g", "n", status, "d")])
-    assert main_module.main(["check"]) == code
+    assert main_module.main(["--set", f"app.data_dir={tmp_path}", "check"]) == code
 
 
 def test_bad_config_is_reported(tmp_path, capsys):
@@ -52,7 +52,7 @@ def test_bench_arguments():
         main_module.build_parser().parse_args(["bench", "asr", "--file", "x.wav", "--chunks", "0"])
 
 
-def test_server_accepts_websocket():
+def test_server_accepts_websocket(tmp_path):
     """TestClient は WebSocket を自前で処理するので、本物のサーバーでもつながることを確かめる。"""
     import os
     import subprocess
@@ -60,7 +60,7 @@ def test_server_accepts_websocket():
 
     from websockets.sync.client import connect
 
-    p = subprocess.Popen([sys.executable, "-m", "livedub.main", "--port", "0"], stdout=subprocess.PIPE,
+    p = subprocess.Popen([sys.executable, "-m", "livedub.main", "--set", f"app.data_dir={tmp_path}", "--port", "0"], stdout=subprocess.PIPE,
                          stderr=subprocess.DEVNULL, text=True, env={**os.environ, "PYTHONUTF8": "1"})
     try:
         port = int(p.stdout.readline().removeprefix("PORT="))

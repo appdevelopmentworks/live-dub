@@ -115,6 +115,7 @@ export default function MainPage() {
         <h1>LiveDub</h1>
         <nav>
           <Link href="/history" className="link">履歴</Link>
+          <Link href="/measure" className="link">測定</Link>
           <Link href="/settings" className="link">設定</Link>
           <Link href="/check" className="link">疎通確認</Link>
         </nav>

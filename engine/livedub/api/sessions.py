@@ -194,12 +194,16 @@ class SessionManager:
                 self._trying = False
 
     def preview_voice(self, fastest: bool) -> None:
-        """選んだ声と出力先で、決まった文を読む。読み終わるまで待つ。"""
+        """選んだ声と出力先で、決まった文を読む。"""
+        tts = self._config["tts"]
+        self.say(TRY_SPEECH, max(tts["base_speed"], tts["max_speed"]) if fastest else tts["base_speed"])
+
+    def say(self, text: str, speed: float) -> None:
+        """読み終わるまで待つ。"""
         with self._trial() as (config, engines):
             tts = config["tts"]
-            speed = max(tts["base_speed"], tts["max_speed"]) if fastest else tts["base_speed"]
             style = pick_style(engines.tts.styles(), tts["speaker_name"], tts["style_name"])
-            sound = engines.tts.synthesize(TRY_SPEECH, style.style_id, speed)
+            sound = engines.tts.synthesize(text, style.style_id, speed)
             player = SoundPlayer(Clock(), tts["output_device"])
             try:
                 player.play(sound, lambda ms: None)
@@ -227,17 +231,17 @@ class SessionManager:
             return {"model": llm["model"], "results": results}
 
     def export_voice(self, session_id: int) -> Exported:
-        self._require_finished(session_id, "書き出せません")
+        self.require_finished(session_id, "書き出せません")
         with self._export_lock:
             return export_voice(self._config, self.store, session_id)
 
-    def _require_finished(self, session_id: int, what: str) -> None:
+    def require_finished(self, session_id: int, what: str) -> None:
         with self._lock:
             if self._session and self._session.id == session_id:
                 raise Busy(f"動いている間は{what}。停止してから試してください")
 
     def delete_session(self, session_id: int) -> None:
-        self._require_finished(session_id, "消せません")
+        self.require_finished(session_id, "消せません")
         with self._export_lock:
             history.delete(self._config, self.store, session_id)
         if self.voice and self.voice["session"] == session_id:

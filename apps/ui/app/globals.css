@@ -8,6 +8,7 @@
   --ok: light-dark(#1a7f4b, #4cc38a);
   --warn: light-dark(#8f5a00, #f0b429);
   --fail: light-dark(#c0342b, #ff8279);
+  --data: light-dark(#257de0, #338ced);
 }
 * { box-sizing: border-box; }
 body {
@@ -136,6 +137,47 @@ dialog label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
 .sessions button { display: grid; grid-template-columns: 180px 1fr auto; align-items: center; gap: 4px 16px; width: 100%; padding: 10px 16px; text-align: left; background: none; border: 0; }
 .sessions .name { overflow-wrap: anywhere; }
 @media (max-width: 720px) { .sessions button { grid-template-columns: 1fr; } }
+
+.measure, .measure section { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+.measure { gap: 24px; }
+.measure h2 { margin: 0; font-size: 17px; }
+.measure > .message { margin: 0; }
+.measure .sessions { margin: 0; }
+.measure code { padding: 1px 6px; border: 1px solid var(--line); border-radius: 4px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin: 0; }
+.tiles div { padding: 12px 16px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+.tiles dt { font-size: 13px; color: var(--muted); }
+.tiles dd { margin: 0; font-size: 24px; font-weight: 700; line-height: 1.5; }
+.tiles .note { font-size: 13px; font-weight: 400; color: var(--muted); }
+.tiles .ok { color: var(--ok); }
+.tiles .warn { color: var(--warn); }
+.chart { position: relative; padding: 12px 0; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+.chart svg { display: block; }
+.chart svg:focus-visible { outline: 2px solid var(--ok); outline-offset: -2px; }
+.chart text { font-size: 12px; fill: var(--muted); font-variant-numeric: tabular-nums; }
+.chart .grid { stroke: var(--line); }
+.chart .axis { stroke: var(--muted); }
+.chart .bar { fill: var(--data); }
+.chart .dot { fill: var(--data); stroke: var(--panel); stroke-width: 2; paint-order: stroke; }
+.chart .reference { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 6 4; }
+.chart .reference-name { font-weight: 700; fill: var(--text); stroke: var(--panel); stroke-width: 4; paint-order: stroke; }
+.tip { position: absolute; z-index: 1; width: max-content; max-width: min(320px, 50%); margin: 12px 0 0; padding: 8px 12px; background: var(--panel); border: 1px solid var(--muted); border-radius: 6px; pointer-events: none; }
+.measure table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; font-variant-numeric: tabular-nums; }
+.measure th, .measure td { padding: 6px 16px; text-align: left; font-weight: 400; vertical-align: top; }
+.measure thead th { font-size: 13px; color: var(--muted); }
+.measure tbody tr { border-top: 1px solid var(--line); }
+.measure td { white-space: nowrap; }
+.measure td.text { white-space: normal; width: 100%; }
+.bars tbody th { width: 140px; }
+.bars .track { width: 50%; vertical-align: middle; }
+.bars .track div { height: 12px; background: var(--data); border-radius: 0 4px 4px 0; }
+.measure summary { min-height: 44px; padding: 8px 0; cursor: pointer; }
+.judge { display: grid; gap: 12px; padding: 16px 20px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+.judge .en { color: var(--muted); }
+.judge .ja { min-height: 72px; font-size: 22px; line-height: 1.6; }
+.scores { display: grid; gap: 8px; }
+.scores button { display: flex; align-items: center; gap: 16px; text-align: left; }
+.scores button[aria-pressed="true"] { border-color: var(--ok); box-shadow: inset 0 0 0 1px var(--ok); }
 
 /* 字幕の小窓。動画の上に重なるので、画面の明るさの設定によらず、暗い背景に白い字にする */
 html:has(.overlay), body:has(.overlay) { color-scheme: normal; background: transparent; overflow: hidden; }

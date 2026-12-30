@@ -154,6 +154,38 @@ export type SubtitleFormat = "srt-ja" | "srt-en" | "srt-both" | "md";
 export type ExportedVoice = { path: string; sec: number; sentences: number; missing: number };
 export type Trial = { model: string; results: { en: string; ja: string; sec: number; error: string }[] };
 
+export type LagPoint = { id: number; at_sec: number; lag_sec: number; en: string; ja: string };
+type Spread = { median: number; p90: number; max: number };
+/** engine/livedub/measure.py の view。読み上げた文がなければ lag は null で、下の「?」の項目もない */
+export type Measured = {
+  count: number; spoken: number; modes: Record<string, number>; points: LagPoint[];
+  chars_per_sec: number | null; assumed_chars_per_sec: number;
+  goals: { goal_median_sec: number; goal_p90_sec: number; goal_drift_sec: number };
+  lag: Spread | null; from_start?: Spread; first?: number; last?: number; edges_overlap?: boolean;
+  sections?: Record<string, { mean: number; p90: number }>; levels?: Record<string, number>;
+};
+/** 言葉が同じ訳は1つにまとまっている（translations はその番号） */
+export type RatingItem = { utterance_id: number; en: string; ja: string; translations: number[]; score: number | null };
+export type RatingResult = {
+  own: boolean; model: string; think: string; mode: "full" | "summary"; count: number; mean: number; scores: number[];
+};
+export type Rating = { items: RatingItem[]; results: RatingResult[]; goal: number };
+export type Heard = "ok" | "partly" | "no";
+export type ListenItem = { index: number; speed: number; text: string; result: Heard | null };
+export type Listening = { voice: string; items: ListenItem[]; results: ({ speed: number } & Record<Heard, number>)[] };
+
+export const fetchMeasured = (port: number, id: number) => request<Measured>(port, `sessions/${id}/measure`);
+export const exportTimes = (port: number, id: number) => request<{ path: string }>(port, `sessions/${id}/times`, "POST");
+export const fetchRating = (port: number, id: number) => request<Rating>(port, `sessions/${id}/ratings`);
+export const rate = (port: number, id: number, item: RatingItem, score: number) =>
+  request<Rating>(port, `sessions/${id}/ratings`, "PUT", { utterance_id: item.utterance_id, translations: item.translations, score });
+export const fetchListening = (port: number) => request<Listening>(port, "listening");
+/** 読み終わったら返る */
+export const playListening = (port: number, { index, speed }: ListenItem) => request<unknown>(port, "listening/play", "POST", { index, speed });
+export const saveHeard = (port: number, { index, speed }: ListenItem, result: Heard) =>
+  request<Listening>(port, "listening", "PUT", { index, speed, result });
+export const clearListening = (port: number) => request<Listening>(port, "listening", "DELETE");
+
 export const fetchServices = (port: number) => request<Services>(port, "services");
 export const fetchSettings = (port: number) => request<SettingsView>(port, "settings");
 /** 保存して、開いているほかの窓にも知らせる */

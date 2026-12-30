@@ -1,4 +1,4 @@
-"""1セッションの M1（docs/measurement.md）を文字で出す。測定画面（段階4）ができるまでの代わり。"""
+"""1セッションの M1（docs/measurement.md）を文字で出す。測定画面と同じ数字。"""
 
 from __future__ import annotations
 
