@@ -19,8 +19,8 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from .. import __version__, history, measure
-from ..check import run_checks, to_json
+from .. import __version__, history, measure, models
+from ..check import check_gpu, run_checks, to_json
 from ..config import Config, ConfigError
 from ..engines.base import EngineError, EngineUnavailable, TtsStyle, pick_style
 from ..exports import ExportError, downloads_dir, export_dir, write
@@ -46,6 +46,10 @@ class TermBody(BaseModel):
 
 class PreviewBody(BaseModel):
     fastest: bool = False  # 「最大の速さ」で読む
+
+
+class ModelBody(BaseModel):
+    name: str
 
 
 class RatingBody(BaseModel):
@@ -99,7 +103,7 @@ def create_app(config: Config, manager: SessionManager | None = None, hub: Hub |
             raise HTTPException(409, str(e)) from e
         return {"ok": True}
 
-    def models() -> list[dict[str, Any]]:
+    def llm_list() -> list[dict[str, Any]]:
         try:
             return [asdict(m) for m in list_models(config)]
         except EngineError as e:
@@ -182,8 +186,10 @@ def create_app(config: Config, manager: SessionManager | None = None, hub: Hub |
             attempt(lambda: pick_style(list_styles(config), speaker, style))
         if (device := body.get("tts.output_device")) and device not in output_devices():
             raise HTTPException(400, f"音の出力先「{device}」が見つかりません")
-        if "llm.model" in body and body["llm.model"] not in [m["name"] for m in models()]:
+        if "llm.model" in body and body["llm.model"] not in [m["name"] for m in llm_list()]:
             raise HTTPException(400, f"使えないモデルです: {body['llm.model']}")
+        if "asr.model" in body and not models.installed(body["asr.model"]):
+            raise HTTPException(400, f"モデル {body['asr.model']} は、先にダウンロードしてください")
         folder = body.get("export.dir")
         if folder and isinstance(folder, str) and not (Path(folder).is_absolute() and Path(folder).is_dir()):
             raise HTTPException(400, f"フォルダーがありません: {folder}")
@@ -193,9 +199,31 @@ def create_app(config: Config, manager: SessionManager | None = None, hub: Hub |
             raise HTTPException(400, str(e)) from e
         return settings()
 
+    @app.get("/api/setup")
+    def setup() -> dict[str, Any]:
+        """始めるのに要るもののうち、GPU と文字起こしのモデル（ほかは services、llm/models、tts/speakers）。"""
+        items = check_gpu(config)
+        bad = next((i for i in items if i.status == "fail"), None)
+        return {"gpu": {"ok": bad is None, "detail": (bad or items[0]).detail, "fix": bad.fix if bad else ""}, "asr": asr_models()}
+
+    @app.get("/api/asr/models")
+    def asr_models() -> dict[str, Any]:
+        return models.view(config, manager.downloader)
+
+    @app.post("/api/asr/download")
+    def download_model(body: ModelBody) -> dict[str, Any]:
+        """Hugging Face から取る。すぐ返り、進み具合は asr/models で見る。"""
+        attempt(lambda: manager.downloader.start(body.name))
+        return asr_models()
+
+    @app.post("/api/asr/download/cancel")
+    def cancel_download() -> dict[str, Any]:
+        manager.downloader.cancel()
+        return asr_models()
+
     @app.get("/api/llm/models")
     def llm_models() -> dict[str, Any]:
-        return {"current": config["llm"]["model"], "models": models()}
+        return {"current": config["llm"]["model"], "models": llm_list()}
 
     @app.post("/api/llm/try")
     def try_llm() -> dict[str, Any]:

@@ -60,7 +60,7 @@ def check_asr(config: Config) -> list[CheckItem]:
     try:
         engine.load()  # 読み込みのあと、無音1秒の文字起こしまで行う
     except EngineError as e:
-        return [CheckItem("文字起こし", asr["model"], "fail", str(e), "モデルの有無と GPU の欄を確かめてください")]
+        return [CheckItem("文字起こし", asr["model"], "fail", str(e), "モデルがなければ「設定」でダウンロードしてください。あるなら、GPU の欄を確かめてください")]
     finally:
         engine.close()
     return [CheckItem("文字起こし", asr["model"], "ok",

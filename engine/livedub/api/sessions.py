@@ -17,6 +17,7 @@ from .. import history
 from ..config import Config, set_value
 from ..engines import Engines, create_engines
 from ..engines.base import EngineError, pick_style
+from ..models import Downloader
 from ..pipeline.runner import AudioSource, Session
 from ..pipeline.translate import budget_chars, build_messages, clean_output
 from ..playback import MutePlayer, Player, SoundPlayer
@@ -55,7 +56,7 @@ class SessionManager:
         self._config, self._emit, self._make_engines, self._make_vad = config, emit, make_engines, make_vad
         self._lock = threading.Lock()
         self._engines: Engines | None = None
-        self._llm_model = ""  # _engines の翻訳モデル
+        self._made_with = ("", "")  # _engines の、文字起こしと翻訳のモデル
         self._store: Store | None = None
         self._session: Session | None = None
         self._thread: threading.Thread | None = None
@@ -65,6 +66,7 @@ class SessionManager:
         self._export_lock = threading.Lock()
         self.live: LiveSource | None = None  # アプリの音を待っている、または受け取っている入力
         self.state = "stopped"  # stopped | preparing | running
+        self.downloader = Downloader()
         self.gpu_lock = threading.Lock()  # 疎通確認とモデルの読み込みを重ねない
 
     @property
@@ -138,14 +140,16 @@ class SessionManager:
             self._emit({"type": "session", "state": "stopped"})
 
     def _engines_for(self, config: Config) -> Engines:
-        """前のセッションのエンジンを使い回す。翻訳モデルが変わっていれば、翻訳だけ作り直す。"""
-        if self._engines is None or self._llm_model != config["llm"]["model"]:
-            made = self._make_engines(config)
-            if self._engines is not None:
-                self._engines.llm.close()
-                made.tts.close()
-                made = replace(self._engines, llm=made.llm)
-            self._engines, self._llm_model = made, config["llm"]["model"]
+        """前のセッションのエンジンを使い回す。モデルが変わっていれば、変わったものだけ作り直す。"""
+        want = (config["asr"]["model"], config["llm"]["model"])
+        if self._engines is None or self._made_with != want:
+            old, made = self._engines, self._make_engines(config)
+            if old is not None:
+                changed = {k: getattr(made, k) for k, a, b in zip(("asr", "llm"), self._made_with, want, strict=True) if a != b}
+                for k in ("asr", "llm", "tts"):
+                    getattr(old if k in changed else made, k).close()  # 使わなくなったほうを閉じる
+                made = replace(old, **changed)
+            self._engines, self._made_with = made, want
         return self._engines
 
     def _drop_old_models(self, engines: Engines, config: Config) -> None:
@@ -294,6 +298,7 @@ class SessionManager:
 
     def close(self) -> None:
         """サーバーが終わるとき。"""
+        self.downloader.close()
         try:
             self.stop()
         except Busy:

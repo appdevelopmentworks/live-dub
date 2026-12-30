@@ -46,7 +46,7 @@ class FasterWhisperAsr:
             self._model = WhisperModel(name, device=self._cfg["device"],
                                        compute_type=self._cfg["compute_type"], local_files_only=True)
         except LocalEntryNotFoundError as e:
-            raise EngineError(f"faster-whisper のモデル {name} がこの PC にありません") from e
+            raise EngineError(f"faster-whisper のモデル {name} がこの PC にありません（「設定」でダウンロードできます）") from e
         except (RuntimeError, ValueError) as e:
             raise EngineError(f"faster-whisper を読み込めません: {e}") from e
         self.transcribe(np.zeros(SAMPLE_RATE, dtype=np.float32))

@@ -130,7 +130,7 @@ type NumberKey =
   | "overlay.opacity" | "overlay.font_ja_px" | "overlay.font_en_px";
 /** engine/livedub/settings.py の EDITABLE と同じ項目 */
 export type Settings = Record<NumberKey, number> & {
-  "llm.model": string; "llm.style": "desu_masu" | "da_dearu";
+  "asr.model": string; "llm.model": string; "llm.style": "desu_masu" | "da_dearu";
   "tts.speaker_name": string; "tts.style_name": string; "tts.output_device": string;
   "asr.partial_enabled": boolean; "pacing.skip_enabled": boolean; "hotkeys.pause_speak": string;
   "overlay.enabled": boolean; "overlay.always_on_top": boolean; "overlay.show_en": boolean;
@@ -143,6 +143,11 @@ export type Voice = { speaker_name: string; style_name: string };
 /** current が null なら、選んだ声がなくなっている */
 export type Speakers = { current: Voice | null; voices: Voice[] };
 export type Models = { current: string; models: { name: string; size_gb: number }[] };
+export type Download = { name: string; status: "running" | "done" | "failed"; done: number; total: number; message: string };
+/** size_gb と vram_gb が null なら、設定ファイルに直接書いたモデル */
+export type AsrModel = { name: string; installed: boolean; size_gb: number | null; vram_gb: number | null };
+export type AsrModels = { current: string; models: AsrModel[]; download: Download | null };
+export type Setup = { gpu: { ok: boolean; detail: string; fix: string }; asr: AsrModels };
 export type Term = { en: string; ja: string; note: string };
 /** note を省くと今のメモを残す。instead_of は、英語を直す前の語 */
 export type TermChange = { en: string; ja: string; note?: string; instead_of?: string };
@@ -213,6 +218,11 @@ export function watchSample(onChange: (on: boolean) => void): () => void {
   return () => void unlisten.then((stop) => stop());
 }
 export const fetchModels = (port: number) => request<Models>(port, "llm/models");
+export const fetchSetup = (port: number) => request<Setup>(port, "setup");
+export const fetchAsrModels = (port: number) => request<AsrModels>(port, "asr/models");
+/** Hugging Face から取り始める。すぐ返る */
+export const downloadModel = (port: number, name: string) => request<AsrModels>(port, "asr/download", "POST", { name });
+export const cancelDownload = (port: number) => request<AsrModels>(port, "asr/download/cancel", "POST");
 export const fetchSpeakers = (port: number) => request<Speakers>(port, "tts/speakers");
 export const fetchDevices = (port: number) => request<{ current: string; devices: string[] }>(port, "tts/devices");
 export const previewVoice = (port: number, fastest: boolean) => request<unknown>(port, "tts/preview", "POST", { fastest });

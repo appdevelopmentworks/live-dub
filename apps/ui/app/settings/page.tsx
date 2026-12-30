@@ -6,6 +6,7 @@ import {
   type EngineState, type Models, type Settings, type SettingsView, type Trial,
   fetchDevices, fetchModels, fetchSettings, pickFolder, previewVoice, reason, saveSettings, setHotkey, showSample, tryModel, watchEngine, watchSample,
 } from "../../lib/engine";
+import { AsrModelPicker } from "../asr-models";
 import { GlossaryPanel } from "../glossary-panel";
 import { CheckField, HotkeyField, NumberField } from "../setting-fields";
 import { Slider, VoicePicker, percent, times } from "../voice-controls";
@@ -201,8 +202,9 @@ export default function SettingsPage() {
         </section>
 
         <section>
-          <h2>文字起こし</h2>
+          <h2 id="asr">文字起こし</h2>
           <p className="detail">次の「開始」から効きます。</p>
+          {port !== null && <AsrModelPicker port={port} current={settings["asr.model"]} onChoose={(name) => save({ "asr.model": name })} />}
           <NumberField label="区切りにする無音の長さ" unit="秒" step={0.05} scale={1000} {...number("vad.silence_end_ms")}>
             短くすると遅れは減りますが、文の途中で切れやすくなります
           </NumberField>

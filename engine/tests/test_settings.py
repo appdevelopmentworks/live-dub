@@ -115,13 +115,14 @@ def client(config, tmp_path, made, monkeypatch):
         yield c
 
 
-def test_settings_are_saved_and_checked(client, tmp_path, downloads):
+def test_settings_are_saved_and_checked(client, tmp_path, downloads, monkeypatch):
+    monkeypatch.setattr("livedub.models.installed", lambda name: True)
     first = client.get("/api/settings").json()
     where = {"downloads_dir": str(downloads), "ranges": first["ranges"]}
     assert first["llm.model"] == "muse-glimmer-1.5:latest" and first["export.dir"] == "" and first["downloads_dir"] == str(downloads)
     new = {"llm.model": "gemma4:latest", "llm.style": "da_dearu", "llm.context_pairs": 0,
            "tts.speaker_name": "偽物", "tts.style_name": "ささやき", "tts.base_speed": 1.1, "tts.max_speed": 1.8,
-           "tts.output_device": "ヘッドホン", "vad.silence_end_ms": 350, "vad.max_segment_sec": 6.0, "asr.partial_enabled": False,
+           "tts.output_device": "ヘッドホン", "vad.silence_end_ms": 350, "vad.max_segment_sec": 6.0, "asr.model": "large-v3-turbo", "asr.partial_enabled": False,
            "pacing.summary_lag_sec": 5.0, "pacing.skip_enabled": False, "pacing.max_lag_sec": 10.0, "duck.release_ms": 400,
            "overlay.enabled": False, "overlay.always_on_top": False, "overlay.opacity": 0.5,
            "overlay.font_ja_px": 32, "overlay.font_en_px": 18, "overlay.show_en": False,

@@ -41,6 +41,7 @@ CLAUDE.md と docs/ を全部読んで、段階0（土台と各エンジンの�
 - Ollama と翻訳モデル（初期値は `muse-glimmer-1.5:latest`。画面の「設定」で、Ollama に入っている別のモデルに変えられる）
 - AivisSpeech
 - Ollama と AivisSpeech は、LiveDub を開いたときに動いていなければ自動で起動する。入っていなければ、ダウンロードページを案内する
+- 文字起こしのモデル（初期値は large-v3、約 3.1 GB）。なければ、画面の「設定」の「文字起こし」でダウンロードする
 - uv、Node.js、Rust（Tauri 2 の前提ツール一式）
 
 ## Shin さんに決めてほしいこと（仮の初期値で書いてあります）

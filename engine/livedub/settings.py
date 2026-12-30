@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from .config import Config, ConfigError
+from .models import CHOICES
 from .pipeline.translate import STYLES
 from .store import Store
 
@@ -31,6 +32,7 @@ EDITABLE: dict[str, Range | tuple[str, ...] | None] = {
     "tts.output_device": None,
     "vad.silence_end_ms": Range(200, 1500, whole=True),
     "vad.max_segment_sec": Range(4, 15),
+    "asr.model": tuple(CHOICES),  # この PC にあるかは、保存するときに確かめる
     "asr.partial_enabled": None,
     "pacing.summary_lag_sec": Range(3, 20),
     "pacing.skip_enabled": None,

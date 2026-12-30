@@ -89,6 +89,7 @@ live-dub/
 │  │  ├─ subtitles.py            # SRT と Markdown
 │  │  ├─ recording.py            # 読み上げた音声の保存と、1本の WAV への書き出し
 │  │  ├─ settings.py             # 画面で変えられる設定
+│  │  ├─ models.py               # 文字起こしのモデルの有無とダウンロード（外へ通信するのはここだけ）
 │  │  ├─ check.py                # 疎通確認（CLI と /api/check で共用）
 │  │  ├─ bench.py                # エンジン単体の速さ（measurement.md M2）
 │  │  ├─ report.py               # セッションの遅れと内訳（M1）を文字で出す
@@ -140,6 +141,13 @@ live-dub/
 - 探す場所は、Windows の「インストールされているアプリ」の記録、次に `%LOCALAPPDATA%\Programs`。
 - 入っていなければ `service_download` で公式のダウンロードページを開く。開けるのは決まった2つのページだけ。
 - つなぐ先のポートが公式のもの（11434、10101）でなければ、別のソフトを使っているとみなし、起動も案内もしない。
+
+**文字起こしのモデルのダウンロード：** 本人が設定画面で押したときだけ、engine が別のプロセス（`python -m livedub.models <名前>`）を動かして取る。
+
+- 別のプロセスにするのは、途中でも確実に止められるようにするため。LiveDub を閉じると一緒に止まる。
+- 保存してある Hugging Face のログイン情報と利用状況は送らない（`token=False`、`HF_HUB_DISABLE_TELEMETRY`）。
+- huggingface_hub 2.8 は、別のプロセスが途中まで取ったファイルの続きを取らない（毎回別の名前で作る）。残すと最大 3GB が使われないまま残るので、やめたときと次に始めるときに消す。通信が一時的に切れたときは、同じプロセスの中で続きから取る。
+- ほかのときは `local_files_only` で読むので、通信しない。
 
 ## 4. Rust と engine のやりとり
 
@@ -202,6 +210,9 @@ WebSocket `/ws/events`。JSON。
 | GET | `/api/check` | 疎通確認の結果 |
 | GET/PUT | `/api/settings` | 画面で変えられる設定（項目と数値の範囲は `engine/livedub/settings.py`）。`ranges` は数値の項目の範囲と初期値。`downloads_dir` は `export.dir` が空のときの書き出し先 |
 | GET | `/api/services` | Ollama と AivisSpeech が動いているか |
+| GET | `/api/setup` | 始めるのに要るもののうち、GPU と文字起こしのモデル |
+| GET | `/api/asr/models` | 選べる文字起こしのモデル、入っているか、ダウンロードの進み具合 |
+| POST | `/api/asr/download` / `download/cancel` | モデルを Hugging Face から取り始める（すぐ返る）、やめる |
 | GET | `/api/llm/models` | 翻訳に使えるモデル（この PC の外で動くものと、文章を作れないものは除く） |
 | POST | `/api/llm/try` | いまの翻訳モデルで、決まった3文を訳してみる（動いている間は 409） |
 | GET | `/api/tts/speakers` | 話者とスタイルの一覧 |
