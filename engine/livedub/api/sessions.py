@@ -15,7 +15,7 @@ from typing import Any
 from ..clock import Clock
 from .. import history
 from ..config import Config, set_value
-from ..engines import Engines, create_engines
+from ..engines import Engines, asr_engine, create_engines
 from ..engines.base import EngineError, pick_style
 from ..models import Downloader
 from ..pipeline.runner import AudioSource, Session
@@ -66,7 +66,7 @@ class SessionManager:
         self._export_lock = threading.Lock()
         self.live: LiveSource | None = None  # アプリの音を待っている、または受け取っている入力
         self.state = "stopped"  # stopped | preparing | running
-        self.downloader = Downloader()
+        self.downloader = Downloader(asr_engine(config["asr"]))
         self.gpu_lock = threading.Lock()  # 疎通確認とモデルの読み込みを重ねない
 
     @property

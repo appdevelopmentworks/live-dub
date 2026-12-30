@@ -116,7 +116,7 @@ def client(config, tmp_path, made, monkeypatch):
 
 
 def test_settings_are_saved_and_checked(client, tmp_path, downloads, monkeypatch):
-    monkeypatch.setattr("livedub.models.installed", lambda name: True)
+    monkeypatch.setattr("livedub.models.installed", lambda name, engine: True)
     first = client.get("/api/settings").json()
     where = {"downloads_dir": str(downloads), "ranges": first["ranges"]}
     assert first["llm.model"] == "muse-glimmer-1.5:latest" and first["export.dir"] == "" and first["downloads_dir"] == str(downloads)

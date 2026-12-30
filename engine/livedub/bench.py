@@ -18,8 +18,9 @@ from typing import Any
 
 import numpy as np
 
+from .check import describe_asr
 from .config import REPO_ROOT, Config
-from .engines.asr_faster_whisper import FasterWhisperAsr
+from .engines import create_asr
 from .engines.base import EngineError, LlmResult, pick_style
 from .engines.llm_ollama import OllamaLlm, choose_think
 from .engines.tts_voicevox_compat import VoicevoxCompatTts
@@ -88,7 +89,7 @@ def bench_asr(config: Config, args: Namespace) -> None:
                                {"model": args.model, "compute_type": args.compute_type}.items() if v}}
     audio, b = read_audio(args.file), config["bench"]
     before = gpu_info().used_mib
-    engine = FasterWhisperAsr(cfg)
+    engine = create_asr(Config({**config.data, "asr": cfg}))
     rows, detail = [], []
     with PeakVram(b["vram_poll_sec"]) as vram:
         load_sec, _ = timed(engine.load)
@@ -105,7 +106,7 @@ def bench_asr(config: Config, args: Namespace) -> None:
                             "no_speech_prob": r.no_speech_prob} for t, r in runs]
         finally:
             engine.close()
-    print(f"\n文字起こし {cfg['model']}・{cfg['compute_type']}・beam {cfg['beam_size']}"
+    print(f"\n文字起こし {cfg['model']}・{describe_asr(cfg)}・beam {cfg['beam_size']}"
           f"（読み込み {load_sec:.1f} 秒、VRAM の増え方 最大 {(vram.peak_mib - before) / 1024:.1f} GB）")
     print(table(["区切り", "回数", "中央値(秒)", "9割(秒)", "最大(秒)"], rows))
     print("保存:", save(config, "asr", {"model": cfg["model"], "compute_type": cfg["compute_type"], "load_sec": load_sec,
@@ -242,7 +243,7 @@ def bench_all(config: Config, args: Namespace) -> None:
     before = gpu_info()
     with restore_llm(config), PeakVram(b["vram_poll_sec"]) as vram:
         tts, style, voice = open_tts(config)
-        asr = FasterWhisperAsr(config["asr"])
+        asr = create_asr(config)
         asr.load()
         llm, _ = load_llm(config, config["llm"]["think"])
         calls: dict[str, Callable[[int], Any]] = {

@@ -1,9 +1,11 @@
 //! Ollama と AivisSpeech のアプリを探して起動する。入っていなければ、公式のダウンロードページを開く。
 //!
 //! engine の子として起動すると、engine を止めるときに一緒に終わってしまう（sidecar.rs のジョブ）。
-//! どちらも他のアプリが使っているかもしれないので、エクスプローラーに起動してもらい、LiveDub とは切り離す。
+//! どちらも他のアプリが使っているかもしれないので、エクスプローラー（Mac は open）に起動してもらい、LiveDub とは切り離す。
 
-use std::path::{Path, PathBuf};
+#[cfg(windows)]
+use std::path::Path;
+use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
@@ -23,6 +25,7 @@ pub enum Launch {
 }
 
 /// 「インストールされているアプリ」の1件
+#[cfg(windows)]
 #[derive(Default)]
 struct Installed {
     name: String,
@@ -38,6 +41,7 @@ impl Service {
         }
     }
 
+    #[cfg(windows)]
     fn exe(self) -> &'static str {
         match self {
             Self::Ollama => "ollama app.exe",
@@ -52,7 +56,22 @@ impl Service {
         }
     }
 
+    #[cfg(windows)]
+    fn find(self) -> Option<PathBuf> {
+        let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
+        self.candidates(&installed(), local.as_deref()).into_iter().find(|p| p.is_file())
+    }
+
+    /// Mac のアプリは、決まった2か所のどちらかに入れる。
+    #[cfg(not(windows))]
+    fn find(self) -> Option<PathBuf> {
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let folders = [Some(PathBuf::from("/Applications")), home.map(|h| h.join("Applications"))];
+        folders.into_iter().flatten().map(|f| f.join(format!("{}.app", self.name()))).find(|p| p.is_dir())
+    }
+
     /// 入っていそうな場所。入れるときに場所を変えられるので、Windows の記録を先に見る。
+    #[cfg(windows)]
     fn candidates(self, installed: &[Installed], local: Option<&Path>) -> Vec<PathBuf> {
         let named = |i: &&Installed| {
             let rest = i.name.strip_prefix(self.name());
@@ -74,10 +93,9 @@ impl Service {
 
 #[tauri::command(async)]
 pub fn service_start(service: Service) -> Result<Launch, String> {
-    let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
-    match service.candidates(&installed(), local.as_deref()).into_iter().find(|p| p.is_file()) {
-        Some(exe) => {
-            open(exe.as_os_str()).map_err(|e| format!("{} を起動できません: {e}", service.name()))?;
+    match service.find() {
+        Some(app) => {
+            open(app.as_os_str()).map_err(|e| format!("{} を起動できません: {e}", service.name()))?;
             Ok(Launch::Started)
         }
         None => Ok(Launch::Missing),
@@ -112,15 +130,9 @@ fn installed() -> Vec<Installed> {
     out
 }
 
-/// Windows 以外は段階6で作る。
 #[cfg(not(windows))]
-fn open(_: &std::ffi::OsStr) -> std::io::Result<()> {
-    Err(std::io::Error::other("この OS にはまだ対応していません"))
-}
-
-#[cfg(not(windows))]
-fn installed() -> Vec<Installed> {
-    Vec::new()
+fn open(target: &std::ffi::OsStr) -> std::io::Result<()> {
+    std::process::Command::new("open").arg(target).spawn().map(drop)
 }
 
 #[cfg(all(test, windows))]

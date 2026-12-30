@@ -22,6 +22,7 @@ from pydantic import BaseModel
 from .. import __version__, history, measure, models
 from ..check import check_gpu, run_checks, to_json
 from ..config import Config, ConfigError
+from ..engines import asr_engine
 from ..engines.base import EngineError, EngineUnavailable, TtsStyle, pick_style
 from ..exports import ExportError, downloads_dir, export_dir, write
 from ..glossary import GlossaryError, parse_csv, term, to_csv
@@ -188,7 +189,7 @@ def create_app(config: Config, manager: SessionManager | None = None, hub: Hub |
             raise HTTPException(400, f"音の出力先「{device}」が見つかりません")
         if "llm.model" in body and body["llm.model"] not in [m["name"] for m in llm_list()]:
             raise HTTPException(400, f"使えないモデルです: {body['llm.model']}")
-        if "asr.model" in body and not models.installed(body["asr.model"]):
+        if "asr.model" in body and not models.installed(body["asr.model"], asr_engine(config["asr"])):
             raise HTTPException(400, f"モデル {body['asr.model']} は、先にダウンロードしてください")
         folder = body.get("export.dir")
         if folder and isinstance(folder, str) and not (Path(folder).is_absolute() and Path(folder).is_dir()):

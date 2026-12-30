@@ -17,6 +17,8 @@ dependencies = [
   # 12.9.3.13 には Windows 用の wheel がないので 12.9.2.10 に固定
   "nvidia-cublas-cu12==12.9.2.10; sys_platform == 'win32'",
   "sounddevice>=0.5.6",
+  # Mac の文字起こし。faster-whisper は Mac の GPU を使えない
+  "mlx-whisper==0.4.3; sys_platform == 'darwin'",
   "websockets>=17.4",
 ]
 
@@ -43,4 +45,6 @@ addopts = "-n 6"
 filterwarnings = ["ignore:Setting the shape on a NumPy array:DeprecationWarning:sounddevice"]
 
 [tool.uv]
+# mlx-whisper が torch を使うのは、モデルの形を変えるときだけ（LiveDub では使わない）。大きいので入れない
+override-dependencies = ["torch; sys_platform == 'never'"]
 environments = ["sys_platform == 'win32'", "sys_platform == 'darwin'"]

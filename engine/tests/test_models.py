@@ -18,7 +18,7 @@ from livedub.api.hub import Hub
 from livedub.api.routes import create_app
 from livedub.api.sessions import SessionManager
 from livedub.check import CheckItem
-from livedub.engines import Engines
+from livedub.engines import Engines, asr_engine
 from livedub.engines.base import EngineError
 from livedub.engines.fake import FakeAsr, FakeLlm, FakeTts
 
@@ -183,7 +183,7 @@ def test_not_enough_space_or_unknown_name(hub, monkeypatch):
 def client(config, tmp_path, monkeypatch):
     config.data["app"]["data_dir"] = str(tmp_path)
     have = {"large-v3"}
-    monkeypatch.setattr(models, "installed", lambda name: name in have)
+    monkeypatch.setattr(models, "installed", lambda name, engine: name in have)
     made = []
 
     def make(c):
@@ -238,3 +238,32 @@ def test_what_is_ready(client, monkeypatch):
     assert r["gpu"] == {"ok": False, "detail": "読めません", "fix": "入れ直してください"} and r["asr"]["current"] == "large-v3"
     gpu.pop()
     assert client.get("/api/setup").json()["gpu"] == {"ok": True, "detail": "RTX 5090", "fix": ""}
+
+
+@pytest.mark.parametrize("platform,setting,expected", [
+    ("win32", "auto", "faster_whisper"), ("darwin", "auto", "mlx_whisper"),
+    ("darwin", "faster_whisper", "faster_whisper"), ("win32", "mlx_whisper", "mlx_whisper"),
+])
+def test_asr_engine_is_chosen_by_the_machine(monkeypatch, platform, setting, expected):
+    monkeypatch.setattr("sys.platform", platform)
+    assert asr_engine({"engine": setting}) == expected
+
+
+def test_each_engine_reads_its_own_files(monkeypatch, tmp_path):
+    """同じ large-v3-turbo でも、Mac と Windows では別のファイル。片方だけでは「入っている」にしない。"""
+    from huggingface_hub import constants
+    from huggingface_hub.file_download import repo_folder_name
+
+    monkeypatch.setattr(constants, "HF_HUB_CACHE", str(tmp_path))
+    monkeypatch.setattr("huggingface_hub._snapshot_download.constants.HF_HUB_CACHE", str(tmp_path))
+    repo = tmp_path / repo_folder_name(repo_id=models.CHOICES["mlx_whisper"]["large-v3-turbo"].repo, repo_type="model")
+    (repo / "refs").mkdir(parents=True)
+    (repo / "refs" / "main").write_text(SHA)
+    files = repo / "snapshots" / SHA
+    files.mkdir(parents=True)
+    (files / "config.json").write_text("{}")
+    assert not models.installed("large-v3-turbo", "mlx_whisper")
+    (files / "weights.safetensors").write_bytes(b"x")
+    assert models.installed("large-v3-turbo", "mlx_whisper")
+    assert not models.installed("large-v3-turbo", "faster_whisper")
+    assert models.CHOICES["mlx_whisper"].keys() == models.CHOICES["faster_whisper"].keys()

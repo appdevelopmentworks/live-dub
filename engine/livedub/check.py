@@ -10,7 +10,7 @@ import httpx
 
 from .config import Config
 from .cuda_libs import CudaLibraryError, preload_cublas
-from .engines.asr_faster_whisper import FasterWhisperAsr
+from .engines import asr_engine, create_asr
 from .engines.base import EngineError, EngineUnavailable, pick_style
 from .engines.llm_ollama import OllamaLlm, choose_think
 from .engines.tts_voicevox_compat import VoicevoxCompatTts
@@ -27,6 +27,12 @@ class CheckItem:
 
 def check_gpu(config: Config) -> list[CheckItem]:
     g = "GPU"
+    if asr_engine(config["asr"]) == "mlx_whisper":
+        from .gpu import gpu_info
+
+        info = gpu_info()
+        return [CheckItem(g, "機種", "ok", f"{info.name}（{info.driver}）、メモリの空き "
+                          f"{(info.total_mib - info.used_mib) / 1024:.1f} / {info.total_mib / 1024:.1f} GB（GPU とアプリで分け合う）")]
     if config["asr"]["device"] != "cuda":
         return [CheckItem(g, "使い方", "warn", f"device = {config['asr']['device']}（GPU を使わない設定）")]
     import pynvml
@@ -54,9 +60,13 @@ def check_gpu(config: Config) -> list[CheckItem]:
     return items
 
 
+def describe_asr(asr: dict[str, Any]) -> str:
+    return "mlx-whisper" if asr_engine(asr) == "mlx_whisper" else f"{asr['device']}・{asr['compute_type']}"
+
+
 def check_asr(config: Config) -> list[CheckItem]:
     asr = config["asr"]
-    engine = FasterWhisperAsr(asr)
+    engine = create_asr(config)
     try:
         engine.load()  # 読み込みのあと、無音1秒の文字起こしまで行う
     except EngineError as e:
@@ -64,7 +74,7 @@ def check_asr(config: Config) -> list[CheckItem]:
     finally:
         engine.close()
     return [CheckItem("文字起こし", asr["model"], "ok",
-                      f"{asr['device']}・{asr['compute_type']} で読み込みと試し実行ができた")]
+                      f"{describe_asr(asr)} で読み込みと試し実行ができた")]
 
 
 def check_llm(config: Config, transport: httpx.BaseTransport | None = None) -> list[CheckItem]:
