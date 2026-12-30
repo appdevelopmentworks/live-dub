@@ -113,6 +113,15 @@ class Speaker:
             self._cond.notify_all()
         self._player.resume()
 
+    def change(self, tts: dict[str, Any]) -> None:
+        """声と速さを変える。次に合成する文から効く。"""
+        with self._cond:
+            before = self._voice()
+            self._cfg.update(tts)
+            if self._voice() != before:
+                self._style_id = None
+            self._pacer.set_speeds(self._cfg["base_speed"], self._cfg["max_speed"])
+
     def skip_current(self) -> None:
         self._player.skip()
 
@@ -122,10 +131,18 @@ class Speaker:
 
     # ---- 合成のスレッド
 
+    def _voice(self) -> tuple[str, str]:
+        return self._cfg["speaker_name"], self._cfg["style_name"]
+
     def _style(self) -> int:
-        if self._style_id is None:
-            self._style_id = pick_style(self._tts.styles(), self._cfg["speaker_name"], self._cfg["style_name"]).style_id
-        return self._style_id
+        with self._cond:
+            style_id, voice = self._style_id, self._voice()
+        if style_id is None:
+            style_id = pick_style(self._tts.styles(), *voice).style_id
+            with self._cond:
+                if self._voice() == voice:  # 調べている間に、また変えられていなければ覚える
+                    self._style_id = style_id
+        return style_id
 
     def _next(self) -> Utterance | None:
         """次に合成する文を選び、速さを決める。None なら全部終わった。"""

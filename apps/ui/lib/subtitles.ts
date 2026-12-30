@@ -11,6 +11,8 @@ export type Line = {
 
 export type View = {
   session: "preparing" | "running" | "stopped";
+  /** 読み上げを一時停止している */
+  paused: boolean;
   lines: Line[];
   partial: string;
   lagSec: number | null;
@@ -23,7 +25,7 @@ export type View = {
 };
 
 export const EMPTY: View = {
-  session: "stopped", lines: [], partial: "", lagSec: null, backlogSec: null, speed: null, down: {}, error: "", voice: null,
+  session: "stopped", paused: false, lines: [], partial: "", lagSec: null, backlogSec: null, speed: null, down: {}, error: "", voice: null,
 };
 
 const MAX_LINES = 500;
@@ -36,7 +38,7 @@ export function reduce(view: View, e: EngineEvent): View {
   switch (e.type) {
     case "session":
       if (e.state === "preparing") return { ...EMPTY, session: "preparing" };
-      return { ...view, session: e.state, partial: "", lines: e.state === "stopped" ? view.lines.map((l) => ({ ...l, speaking: false })) : view.lines };
+      return { ...view, session: e.state, paused: e.state === "running" && view.paused, partial: "", lines: e.state === "stopped" ? view.lines.map((l) => ({ ...l, speaking: false })) : view.lines };
     case "partial":
       return { ...view, partial: e.text };
     case "source": {
@@ -52,7 +54,7 @@ export function reduce(view: View, e: EngineEvent): View {
       if (e.event === "end") return patch(view, e.id, { speaking: false });
       return patch(view, e.id, { speaking: false, mark: e.event === "skipped" ? "省略" : "読み上げなし" });
     case "paused":
-      return view;
+      return { ...view, paused: e.paused };
     case "voice":
       return { ...view, voice: { session: e.session, count: e.count } };
     case "lag":

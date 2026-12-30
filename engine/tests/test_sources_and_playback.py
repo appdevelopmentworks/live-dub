@@ -8,7 +8,7 @@ import pytest
 from livedub.clock import Clock
 from livedub.engines.base import EngineError, TtsResult
 from livedub.engines.fake import silent_wav
-from livedub.playback import MutePlayer, SoundPlayer, decode_wav
+from livedub.playback import MutePlayer, SoundPlayer, decode_wav, output_devices
 from livedub.sources.file import FileSource, read_audio
 
 
@@ -82,3 +82,30 @@ def test_sound_player_works_from_another_thread():
     assert len(played) == 2 and starts == [p.start_ms for p in played]
     for p in played:
         assert p.end_ms - p.start_ms == pytest.approx(400, abs=60)
+
+
+class FakeSound:
+    """sounddevice の代わり。名前の一部が同じ出力先が並んでいる。"""
+
+    devices = [{"name": n, "max_output_channels": c} for n, c in
+               (("2- USB Audio", 2), ("USB Audio", 2), ("マイク", 0), ("MME の USB Audio", 2))]
+
+    def query_hostapis(self):
+        return [{"name": "MME", "devices": [3], "default_output_device": 3},
+                {"name": "Windows WASAPI", "devices": [0, 1, 2], "default_output_device": 0}]
+
+    def query_devices(self, i):
+        return self.devices[i]
+
+    def WasapiSettings(self, **kw):
+        return kw
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="WASAPI の一覧を使う")
+def test_output_device_with_the_exact_name_comes_first(monkeypatch):
+    monkeypatch.setitem(sys.modules, "sounddevice", FakeSound())
+    assert output_devices() == ["2- USB Audio", "USB Audio"]
+    assert SoundPlayer(Clock(), "USB Audio")._device == 1
+    assert SoundPlayer(Clock(), "2- USB")._device == 0  # 一部だけでもよい
+    with pytest.raises(EngineError, match="見つかりません"):
+        SoundPlayer(Clock(), "外した機器")

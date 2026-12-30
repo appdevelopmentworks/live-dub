@@ -84,16 +84,17 @@ def test_saved_settings_sit_between_the_file_and_the_command_line(tmp_path):
 
 
 class Made:
-    """作られた翻訳エンジンを覚えておく。"""
+    """作られた翻訳と読み上げのエンジンを覚えておく。"""
 
     def __init__(self):
-        self.llms = []
+        self.llms, self.ttss = [], []
 
     def __call__(self, config):
         llm = FakeLlm(text=f"{config['llm']['model']} の訳です。")
         llm.model = config["llm"]["model"]
         self.llms.append(llm)
-        return Engines(FakeAsr(), llm, FakeTts())
+        self.ttss.append(FakeTts())
+        return Engines(FakeAsr(), llm, self.ttss[-1])
 
 
 @pytest.fixture
@@ -107,17 +108,22 @@ def client(config, tmp_path, made, monkeypatch):
     hub = Hub()
     manager = SessionManager(config, hub.emit, made, lambda: lambda f: 0.0)
     monkeypatch.setattr("livedub.api.routes.list_models", lambda c: ollama(config, tags).models())
+    monkeypatch.setattr("livedub.api.routes.list_styles", lambda c: FakeTts().styles())
+    monkeypatch.setattr("livedub.api.routes.output_devices", lambda: ["スピーカー", "ヘッドホン"])
     with TestClient(create_app(config, manager, hub), base_url="http://127.0.0.1") as c:
         c.manager, c.config = manager, config
         yield c
 
 
 def test_settings_are_saved_and_checked(client, tmp_path, downloads):
-    where = {"downloads_dir": str(downloads)}
-    assert client.get("/api/settings").json() == {
-        "llm.model": "muse-glimmer-1.5:latest", "services.auto_start": True, "voice.save": False,
-        "export.dir": ""} | where
-    new = {"llm.model": "gemma4:latest", "services.auto_start": False, "voice.save": True, "export.dir": str(tmp_path)}
+    first = client.get("/api/settings").json()
+    where = {"downloads_dir": str(downloads), "ranges": first["ranges"]}
+    assert first["llm.model"] == "muse-glimmer-1.5:latest" and first["export.dir"] == "" and first["downloads_dir"] == str(downloads)
+    new = {"llm.model": "gemma4:latest", "llm.style": "da_dearu", "llm.context_pairs": 0,
+           "tts.speaker_name": "偽物", "tts.style_name": "ささやき", "tts.base_speed": 1.1, "tts.max_speed": 1.8,
+           "tts.output_device": "ヘッドホン", "vad.silence_end_ms": 350, "vad.max_segment_sec": 6.0, "asr.partial_enabled": False,
+           "pacing.summary_lag_sec": 5.0, "pacing.skip_enabled": False, "pacing.max_lag_sec": 10.0, "duck.release_ms": 400,
+           "hotkeys.pause_speak": "Ctrl+Alt+K", "services.auto_start": False, "voice.save": True, "export.dir": str(tmp_path)}
     r = client.put("/api/settings", json=new)
     assert r.json() == new | where
     assert read_saved(tmp_path / "livedub.sqlite") == new
@@ -126,6 +132,99 @@ def test_settings_are_saved_and_checked(client, tmp_path, downloads):
                 {"export.dir": "Downloads"}, {"export.dir": str(tmp_path / "none")}, {"downloads_dir": "C:/"}):
         assert client.put("/api/settings", json=bad).status_code == 400
     assert client.get("/api/settings").json() == r.json()
+
+
+def test_numbers_must_be_in_range(client):
+    ranges = client.get("/api/settings").json()["ranges"]
+    assert ranges["vad.silence_end_ms"] == {"min": 200, "max": 1500, "initial": 500}
+    assert ranges["tts.base_speed"]["initial"] == 1.25
+    for key, r in ranges.items():
+        for bad in (r["min"] - 0.1, r["max"] + 1, True, "1"):
+            assert client.put("/api/settings", json={key: bad}).status_code == 400, (key, bad)
+        for good in (r["min"], r["max"]):
+            assert client.put("/api/settings", json={key: good}).status_code == 200, (key, good)
+    assert client.put("/api/settings", json={"vad.silence_end_ms": 350.5}).status_code == 400  # 整数の項目
+    assert client.put("/api/settings", content='{"tts.base_speed": NaN}').status_code in (400, 422)
+    # 変えた後も、初期値は初期値のまま
+    assert client.get("/api/settings").json()["ranges"] == ranges
+
+
+def test_only_things_that_exist_can_be_chosen(client, monkeypatch):
+    for bad in ({"tts.speaker_name": "いない人"}, {"tts.speaker_name": "別人", "tts.style_name": "ささやき"}, {"tts.speaker_name": 3},
+                {"tts.output_device": "外した機器"}, {"tts.output_device": 3}, {"llm.style": "polite"}, {"llm.style": 3}):
+        assert client.put("/api/settings", json=bad).status_code == 400, bad
+    assert client.put("/api/settings", json={"tts.output_device": ""}).status_code == 200  # 既定の出力
+
+    def down(config):
+        raise EngineUnavailable("AivisSpeech につながりません")
+    monkeypatch.setattr("livedub.api.routes.list_styles", down)
+    assert client.put("/api/settings", json={"tts.speaker_name": "偽物"}).status_code == 503
+    assert client.get("/api/tts/speakers").status_code == 503
+
+
+def test_speakers_and_the_one_in_use(client):
+    r = client.get("/api/tts/speakers").json()
+    assert r["current"] == {"speaker_name": "偽物", "style_name": "ノーマル"}  # 選んでいなければ先頭
+    assert r["voices"][2] == {"speaker_name": "別人", "style_name": "ノーマル"}
+    client.put("/api/settings", json={"tts.speaker_name": "別人", "tts.style_name": "ノーマル"})
+    assert client.get("/api/tts/speakers").json()["current"]["speaker_name"] == "別人"
+    client.config["tts"]["speaker_name"] = "消した人"
+    assert client.get("/api/tts/speakers").json()["current"] is None
+    assert client.get("/api/tts/devices").json() == {"current": "", "devices": ["スピーカー", "ヘッドホン"]}
+
+
+class Speakers:
+    """実際には鳴らさない出力先。"""
+
+    def __init__(self, clock, device=""):
+        self.device, self.sounds, self.closed = device, [], False
+        Speakers.last = self
+
+    def play(self, sound, on_start):
+        self.sounds.append(sound)
+
+    def close(self):
+        self.closed = True
+
+
+def test_preview_reads_with_the_chosen_voice_and_device(client, made, monkeypatch):
+    monkeypatch.setattr("livedub.api.sessions.SoundPlayer", Speakers)
+    client.put("/api/settings", json={"tts.speaker_name": "別人", "tts.base_speed": 1.1, "tts.max_speed": 1.7, "tts.output_device": "ヘッドホン"})
+    assert client.post("/api/tts/preview", json={}).status_code == 200
+    assert client.post("/api/tts/preview", json={"fastest": True}).status_code == 200
+    assert [t.asked[0][1:] for t in made.ttss] == [(3, 1.1), (3, 1.7)]
+    assert Speakers.last.device == "ヘッドホン" and len(Speakers.last.sounds) == 1 and Speakers.last.closed
+
+
+def test_preview_reports_why_it_failed_and_can_be_tried_again(client, monkeypatch):
+    monkeypatch.setattr("livedub.api.sessions.SoundPlayer", Speakers)
+    with monkeypatch.context() as m:
+        m.setattr(FakeTts, "synthesize", lambda *a: (_ for _ in ()).throw(EngineUnavailable("つながりません")))
+        assert client.post("/api/tts/preview", json={}).status_code == 503
+    assert client.post("/api/tts/preview", json={}).status_code == 200
+
+
+def test_voice_and_speed_reach_a_running_session(client, made, monkeypatch):
+    m = client.manager
+    client.post("/api/session/start", json={"source": "process_exclude", "name": "全部", "mute": True})
+    wait_until(lambda: m.state == "running")
+    client.put("/api/settings", json={"tts.speaker_name": "別人", "tts.base_speed": 1.0, "vad.silence_end_ms": 300})
+    running = m._session._config
+    assert running["tts"]["speaker_name"] == "別人" and running["tts"]["base_speed"] == 1.0
+    assert running["vad"]["silence_end_ms"] == 500  # 声と速さ以外は、次の開始から
+    assert client.post("/api/tts/preview", json={}).status_code == 409
+
+
+def test_a_voice_chosen_while_preparing_is_not_lost(client, monkeypatch):
+    import threading
+    m, go = client.manager, threading.Event()
+    monkeypatch.setattr(FakeAsr, "load", lambda self: go.wait(5) and None)
+    client.post("/api/session/start", json={"source": "process_exclude", "name": "全部", "mute": True})
+    wait_until(lambda: m._engines is not None)
+    client.put("/api/settings", json={"tts.speaker_name": "別人"})
+    go.set()
+    wait_until(lambda: m.state == "running")
+    assert m._session._config["tts"]["speaker_name"] == "別人"
 
 
 def test_models(client):

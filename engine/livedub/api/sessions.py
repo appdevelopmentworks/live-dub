@@ -6,8 +6,8 @@ import copy
 import logging
 import threading
 import time
-from collections.abc import Callable
-from contextlib import suppress
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager, suppress
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -16,12 +16,13 @@ from ..clock import Clock
 from .. import history
 from ..config import Config, set_value
 from ..engines import Engines, create_engines
-from ..engines.base import EngineError
+from ..engines.base import EngineError, pick_style
 from ..pipeline.runner import AudioSource, Session
 from ..pipeline.translate import budget_chars, build_messages, clean_output
 from ..playback import MutePlayer, Player, SoundPlayer
 from ..recording import Exported, export_voice
 from ..sources.file import FileSource, read_audio
+from ..settings import LIVE_TTS
 from ..sources.live import LiveSource
 from ..store import Store, open_store
 
@@ -34,6 +35,7 @@ TRY_SENTENCES = (
     "You won't even have to enter your credit card, and you'll be able to set up your account in less than 10 seconds.",
     "In 2025, about 40 percent of the training time was spent on fine-tuning the attention layers.",
 )
+TRY_SPEECH = "こんにちは。この声と速さで、英語の動画を日本語で読み上げます。"
 
 
 class Busy(RuntimeError):
@@ -89,7 +91,7 @@ class SessionManager:
             if self._thread and self._thread.is_alive():
                 raise Busy("もう動いています")
             if self._trying:
-                raise Busy("翻訳モデルを試しています。終わってから始めてください")
+                raise Busy("翻訳モデルか声を試しています。終わってから始めてください")
             config = Config(copy.deepcopy(self._config.data))  # 途中で設定を変えても、効くのは次の開始から
             self.state, self._stopping, self._session, self.live = "preparing", False, None, live
             self.voice = None
@@ -113,6 +115,7 @@ class SessionManager:
             with self._lock:
                 if self._stopping:
                     return
+                session.change_tts(self._live_tts())  # 準備の間に変えた分
                 self._session, self.state = session, "running"
             session.run()
         except EngineError as e:
@@ -165,9 +168,15 @@ class SessionManager:
             for key, value in values.items():
                 store.save_setting(key, value)
                 set_value(self._config.data, key, value)
+            if self._session and any(key in values for key in (f"tts.{name}" for name in LIVE_TTS)):
+                self._session.change_tts(self._live_tts())
 
-    def try_llm(self) -> dict[str, Any]:
-        """いまの翻訳モデルで、決まった文を訳してみる。"""
+    def _live_tts(self) -> dict[str, Any]:
+        return {name: self._config["tts"][name] for name in LIVE_TTS}
+
+    @contextmanager
+    def _trial(self) -> Iterator[tuple[Config, Engines]]:
+        """停止している間だけ、いまの設定でエンジンを作って試す。"""
         _ = self.store  # 用語集を読み込んでから、設定を写す
         with self._lock:
             if self._trying or (self._thread and self._thread.is_alive()):
@@ -176,8 +185,31 @@ class SessionManager:
             config = Config(copy.deepcopy(self._config.data))
         engines = None
         try:
-            engines, llm = self._make_engines(config), config["llm"]
-            results = []
+            engines = self._make_engines(config)
+            yield config, engines
+        finally:
+            if engines:
+                engines.close()
+            with self._lock:
+                self._trying = False
+
+    def preview_voice(self, fastest: bool) -> None:
+        """選んだ声と出力先で、決まった文を読む。読み終わるまで待つ。"""
+        with self._trial() as (config, engines):
+            tts = config["tts"]
+            speed = max(tts["base_speed"], tts["max_speed"]) if fastest else tts["base_speed"]
+            style = pick_style(engines.tts.styles(), tts["speaker_name"], tts["style_name"])
+            sound = engines.tts.synthesize(TRY_SPEECH, style.style_id, speed)
+            player = SoundPlayer(Clock(), tts["output_device"])
+            try:
+                player.play(sound, lambda ms: None)
+            finally:
+                player.close()
+
+    def try_llm(self) -> dict[str, Any]:
+        """いまの翻訳モデルで、決まった文を訳してみる。"""
+        with self._trial() as (config, engines):
+            llm, results = config["llm"], []
             with self.gpu_lock:
                 self._drop_old_models(engines, config)
                 engines.llm.warm_up(config["bench"]["load_timeout_sec"])
@@ -193,11 +225,6 @@ class SessionManager:
                         error = str(e)
                     results.append({"en": en, "ja": ja, "sec": time.perf_counter() - start, "error": error})
             return {"model": llm["model"], "results": results}
-        finally:
-            if engines:
-                engines.close()
-            with self._lock:
-                self._trying = False
 
     def export_voice(self, session_id: int) -> Exported:
         self._require_finished(session_id, "書き出せません")
@@ -249,6 +276,14 @@ class SessionManager:
     def resume(self) -> None:
         self._running().resume()
         self._emit({"type": "paused", "paused": False})
+
+    @property
+    def paused(self) -> bool:
+        with self._lock:
+            return self._session is not None and self._session.paused
+
+    def toggle_pause(self) -> None:
+        (self.resume if self.paused else self.pause)()
 
     def skip(self) -> None:
         self._running().skip()

@@ -174,6 +174,15 @@ def test_pause_holds_reading_and_skips_old_sentences_after_resume(world):
     assert "skipped" in {r["mode"] for r in rows} and rows[-1]["mode"] != "skipped"
 
 
+def test_voice_and_speed_change_while_running(world):
+    def on_event(e):
+        if e["type"] == "source" and e["id"] == 3:
+            world.session.change_tts({"speaker_name": "別人", "style_name": "ノーマル", "base_speed": 1.0})
+    world.on_event = on_event
+    rows = world.run(speech(*[(2, 1)] * 6))
+    assert [(r["speed"], style) for r, (_, style, _) in zip(rows, world.tts.asked[1:])] == [(1.25, 1)] * 2 + [(1.0, 3)] * 4
+
+
 def test_broken_stage_stops_the_session_with_an_error(world):
     world.session = None
     s = Session(world.config, Engines(world.asr, world.llm, world.tts), FileSource(speech((2, 1)), "t", 20),

@@ -42,3 +42,14 @@ def test_skip_can_be_disabled(config):
     assert not p.should_skip(100)
     p.update(0, 100)
     assert p.level == SUMMARY
+
+
+def test_speeds_can_be_changed_on_the_way(pacer):
+    pacer.set_speeds(1.0, 2.0)
+    assert pacer.update(0, 1) == 1.0
+    assert pacer.update(0, 7) == 2.0
+
+
+def test_maximum_below_the_base_speed_never_slows_reading_down(config):
+    p = Pacer(config["pacing"], 1.6, 1.5)
+    assert p.update(0, 1) == p.update(4, 1) == p.update(0, 7) == 1.6

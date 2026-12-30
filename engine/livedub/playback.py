@@ -118,6 +118,25 @@ def _use_com() -> None:
         _com.ready = True
 
 
+def _wasapi(sd) -> dict | None:
+    return next((a for a in sd.query_hostapis() if "WASAPI" in a["name"]), None)
+
+
+def _outputs(sd, api: dict) -> dict[int, str]:
+    found = {i: sd.query_devices(i) for i in api["devices"]}
+    return {i: d["name"] for i, d in found.items() if d["max_output_channels"] > 0}
+
+
+def output_devices() -> list[str]:
+    """選べる音の出力先。LiveDub を開いた後につないだ機器は、開き直すまで出ない（PortAudio が起動時に調べるため）。"""
+    import sounddevice as sd
+
+    if sys.platform != "win32":
+        return [d["name"] for d in sd.query_devices() if d["max_output_channels"] > 0]
+    api = _wasapi(sd)
+    return list(_outputs(sd, api).values()) if api else []
+
+
 class SoundPlayer:
     """sounddevice で鳴らす。出力は開いたままにし、文の頭が遅れたり切れたりしないようにする。"""
 
@@ -141,15 +160,15 @@ class SoundPlayer:
         sd = self._sd
         if sys.platform != "win32":
             return name or None, None
-        api = next((a for a in sd.query_hostapis() if "WASAPI" in a["name"]), None)
+        api = _wasapi(sd)
         if api is None:
             return name or None, None
         device = api["default_output_device"]
         if name:
-            found = [i for i in api["devices"] if name in sd.query_devices(i)["name"]
-                     and sd.query_devices(i)["max_output_channels"] > 0]
+            outputs = _outputs(sd, api)
+            found = [i for i, n in outputs.items() if n == name] or [i for i, n in outputs.items() if name in n]
             if not found:
-                raise EngineError(f"音の出力先「{name}」が見つかりません")
+                raise EngineError(f"音の出力先「{name}」が見つかりません。「設定」で選び直してください")
             device = found[0]
         if device < 0:
             raise EngineError("音の出力先がありません")

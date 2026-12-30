@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import copy
 import ipaddress
 import logging
 import tomllib
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -40,6 +41,7 @@ def require_loopback_url(url: str, name: str) -> str:
 @dataclass(frozen=True)
 class Config:
     data: dict[str, Any]
+    initial: dict[str, Any] = field(default_factory=dict)  # 画面やコマンドで変える前の値
 
     def __getitem__(self, section: str) -> dict[str, Any]:
         try:
@@ -81,7 +83,8 @@ def load_config(path: Path | None = None, overrides: Sequence[str] = (), saved: 
     path = path or DEFAULT_CONFIG
     try:
         with path.open("rb") as f:
-            config = Config(tomllib.load(f))
+            data = tomllib.load(f)
+            config = Config(data, copy.deepcopy(data))
     except FileNotFoundError:
         raise ConfigError(f"設定ファイルがありません: {path}") from None
     except tomllib.TOMLDecodeError as e:

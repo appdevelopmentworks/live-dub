@@ -96,13 +96,16 @@ class FakeTts(_Fake):
     def __init__(self, delay_sec: float = 0.0, chars_per_sec: float = 6.0, sleep: Sleep = time.sleep):
         super().__init__(delay_sec, sleep)
         self.chars_per_sec = chars_per_sec
+        self.voices = [TtsStyle("偽物", "ノーマル", 1), TtsStyle("偽物", "ささやき", 2), TtsStyle("別人", "ノーマル", 3)]
+        self.asked: list[tuple[str, int, float]] = []  # (文, 話者の id, 速さ)
 
     def styles(self) -> list[TtsStyle]:
         if self.error:
             raise self.error
-        return [TtsStyle("偽物", "ノーマル", 1)]
+        return self.voices
 
     def synthesize(self, text: str, style_id: int, speed: float) -> TtsResult:
         self._work()
+        self.asked.append((text, style_id, speed))
         sec = len(text) / self.chars_per_sec / speed
         return TtsResult(silent_wav(sec), sec)

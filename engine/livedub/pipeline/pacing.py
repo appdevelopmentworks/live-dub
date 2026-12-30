@@ -9,10 +9,15 @@ NORMAL, FASTER, SUMMARY, SKIP = range(4)
 
 class Pacer:
     def __init__(self, pacing: dict[str, Any], base_speed: float, max_speed: float):
-        self._cfg, self._base, self._max = pacing, base_speed, max_speed
+        self._cfg = pacing
+        self.set_speeds(base_speed, max_speed)
         self.level = NORMAL
         self._calm = 0  # 今の段階の条件を下回った文が続いた数
         self._skipping = False
+
+    def set_speeds(self, base_speed: float, max_speed: float) -> None:
+        """最大が基本より小さければ、基本の速さのまま読む（急ぐほど遅くなるのを防ぐ）。"""
+        self._base, self._max = base_speed, max(base_speed, max_speed)
 
     def _target(self, backlog_sec: float, lag_sec: float) -> int:
         c = self._cfg

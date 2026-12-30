@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from .config import Config
-from .engines.base import EngineError
+from .engines.base import EngineError, TtsStyle
 from .engines.llm_ollama import ModelInfo, OllamaLlm
 from .engines.tts_voicevox_compat import VoicevoxCompatTts
 
@@ -44,5 +44,13 @@ def list_models(config: Config) -> list[ModelInfo]:
     client = OllamaLlm({**config["llm"], "first_token_timeout_sec": config["check"]["timeout_sec"]}, None)
     try:
         return client.models()
+    finally:
+        client.close()
+
+
+def list_styles(config: Config) -> list[TtsStyle]:
+    client = VoicevoxCompatTts({**config["tts"], "timeout_sec": config["check"]["timeout_sec"]})
+    try:
+        return client.styles()
     finally:
         client.close()

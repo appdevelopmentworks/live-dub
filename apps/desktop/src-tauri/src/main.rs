@@ -3,6 +3,7 @@
 mod capture;
 mod duck;
 mod folder;
+mod hotkey;
 #[cfg(windows)]
 mod mixer;
 mod services;
@@ -20,11 +21,14 @@ fn main() {
     // 開発時だけの置き場所（engine の [app] data_dir と同じ）。配布する形は後の段階で足す
     let state = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../data/duck_state.json");
     tauri::Builder::default()
+        .plugin(hotkey::plugin())
+        .manage(hotkey::Hotkey::default())
         .manage(sidecar::Sidecar::default())
         .manage(duck::Duck::start(state))
         .invoke_handler(tauri::generate_handler![
             sidecar::engine_state,
             folder::pick_folder,
+            hotkey::hotkey_set,
             services::service_start,
             services::service_download,
             sessions::audio_apps,

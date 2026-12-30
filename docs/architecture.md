@@ -1,6 +1,6 @@
 # LiveDub（仮称）技術設計
 
-最終更新: 2026-12-29
+最終更新: 2026-12-30
 
 ## 1. 構成の全体
 
@@ -69,7 +69,7 @@ live-dub/
 │  │     │  ├─ services.rs       # Ollama と AivisSpeech のアプリを探して起動する
 │  │     │  ├─ mixer.rs          # Windows の音量ミキサーを読む・変える
 │  │     │  ├─ duck.rs           # 音量を下げる・戻す・異常終了後の復元
-│  │     │  └─ hotkeys.rs
+│  │     │  └─ hotkey.rs         # 全体のショートカット（読み上げの一時停止）
 │  │     ├─ examples/capture_probe.rs  # アプリ単位の録音の確認用
 │  │     └─ tauri.conf.json
 │  └─ ui/                        # Next.js
@@ -162,7 +162,12 @@ live-dub/
 - Rust の `duck.rs` は、開始で `fade_ms` かけて `duck_level` まで下げ、最後の終了から `release_ms` たったら戻す。
 - 下げている間、Rust は取り込んだ音に `1 / duck_level` を掛けて戻してから送る（`docs/pipeline.md` §7）。
 
-### 4.3 画面向け（engine → ui）
+### 4.3 ショートカット（Rust → engine）
+
+- 画面が、開いたときと設定を変えたときに、Tauri のコマンド `hotkey_set` でキーを渡す。使えないキー（Ctrl も Alt もない、ほかのアプリが使っている）なら断り、前のキーのままにする。
+- 押されたら、Rust が engine の `POST /api/speak/toggle` を直接呼ぶ。画面に頼むと、設定や履歴を開いている間は受け取る相手がいないため。画面には `paused` で伝わる。
+
+### 4.4 画面向け（engine → ui）
 
 WebSocket `/ws/events`。JSON。
 
@@ -176,26 +181,27 @@ WebSocket `/ws/events`。JSON。
 | `status` | 各エンジンの状態、GPU メモリ |
 | `error` | エラーの説明（画面に出す文） |
 
-このほかに `session`（`preparing` / `running` / `stopped`）を送る。読み上げの音声を保存したセッションが終わると `voice`（セッションの番号、保存した文の数）を送り、次に始めるまでは、つなぎ直した画面にも送る。`speaking` は開始・終了のほかに、飛ばした（`skipped`）・読めなかった（`unspoken`）も知らせる。
+このほかに `session`（`preparing` / `running` / `stopped`）と `paused`（一時停止しているか）を送る。どちらも、つないだ直後にいまの状態を送る。読み上げの音声を保存したセッションが終わると `voice`（セッションの番号、保存した文の数）を送り、次に始めるまでは、つなぎ直した画面にも送る。`speaking` は開始・終了のほかに、飛ばした（`skipped`）・読めなかった（`unspoken`）も知らせる。
 
 画面以外のサイトからの接続は、REST も WebSocket も `Origin` を見て拒否する。
 
-### 4.4 REST（ui → engine）
+### 4.5 REST（ui → engine）
 
 | メソッド | パス | 用途 |
 |---|---|---|
 | GET | `/api/health` | 生きているか |
 | GET | `/api/check` | 疎通確認の結果 |
-| GET/PUT | `/api/settings` | 画面で変えられる設定（いまは `llm.model`、`services.auto_start`、`voice.save`、`export.dir`）。`downloads_dir` は `export.dir` が空のときの書き出し先 |
+| GET/PUT | `/api/settings` | 画面で変えられる設定（項目と数値の範囲は `engine/livedub/settings.py`）。`ranges` は数値の項目の範囲と初期値。`downloads_dir` は `export.dir` が空のときの書き出し先 |
 | GET | `/api/services` | Ollama と AivisSpeech が動いているか |
 | GET | `/api/llm/models` | 翻訳に使えるモデル（この PC の外で動くものと、文章を作れないものは除く） |
 | POST | `/api/llm/try` | いまの翻訳モデルで、決まった3文を訳してみる（動いている間は 409） |
 | GET | `/api/tts/speakers` | 話者とスタイルの一覧 |
-| POST | `/api/tts/preview` | 選んだ声で試しに読む |
+| GET | `/api/tts/devices` | 音の出力先の一覧 |
+| POST | `/api/tts/preview` | 選んだ声と出力先で、決まった文を読む。読み終わったら返る（`fastest` で最大の速さ。動いている間は 409） |
 | GET/PUT/DELETE | `/api/glossary` | 用語集。PUT は1語を足すか直す、DELETE は `?en=` の語を消す |
 | POST | `/api/glossary/import` / `export` | CSV の読み込み（中身をそのまま送る）と書き出し |
 | POST | `/api/session/start` / `stop` | セッションの開始・終了 |
-| POST | `/api/speak/pause` / `resume` / `skip` | 読み上げの操作 |
+| POST | `/api/speak/pause` / `resume` / `toggle` / `skip` | 読み上げの操作。`toggle` は画面のボタンとショートカットが使う |
 | GET | `/api/sessions` | 履歴の一覧 |
 | GET/DELETE | `/api/sessions/{id}` | 字幕の全文、記録と文ごとの音声を消す（動いているものは 409） |
 | POST | `/api/sessions/{id}/export?format=srt-ja|srt-en|srt-both|md` | 字幕を書き出し先のフォルダーに作る |
@@ -251,7 +257,7 @@ CREATE TABLE ratings (         -- 訳の評価（measurement.md）
 
 `ratings` はまだない（測定画面と一緒に足す）。用語集の例を写したかどうかは `PRAGMA user_version`（1 なら済み）で見分ける。使った設定はセッションごとに `settings_json` に写す。
 
-設定は、toml の初期値、`settings` 表（画面で変えたもの）、コマンドの `--set` の順に重ねる。動いている間に変えた設定は、次の開始から効く。翻訳モデルを変えたら、前のモデルは次に使うときに GPU から降ろす。
+設定は、toml の初期値、`settings` 表（画面で変えたもの）、コマンドの `--set` の順に重ねる。動いている間に変えた設定は、次の開始から効く。ただし声と速さ（`tts` の `speaker_name`、`style_name`、`base_speed`、`max_speed`）は、次に合成する文から効く（`settings_json` に残るのは、始めたときの値。文ごとの速さは `utterances.speed` に残る）。翻訳モデルを変えたら、前のモデルは次に使うときに GPU から降ろす。
 
 時刻はすべて engine の単調時計をセッション開始からの ms に直した値。壁時計（ISO 時刻）は sessions にだけ持つ。
 

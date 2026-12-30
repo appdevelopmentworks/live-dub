@@ -44,6 +44,7 @@ def wait_for(ws, match):
 def test_session_from_start_to_stop(client):
     with client.websocket_connect("ws://127.0.0.1/ws/events", headers=UI) as ws:
         assert ws.receive_json() == {"type": "session", "state": "stopped"}
+        assert ws.receive_json() == {"type": "paused", "paused": False}
         assert client.post("/api/session/start", json={"file": f'"{client.file}"', "mute": True}).status_code == 200
         wait_for(ws, lambda e: e.get("state") == "running")
         assert client.post("/api/session/start", json={"file": str(client.file)}).status_code == 409
@@ -58,8 +59,22 @@ def test_session_from_start_to_stop(client):
     assert client.post("/api/session/start", json={"file": str(client.file), "mute": True}).status_code == 200
 
 
+def test_toggle_pauses_and_resumes_and_a_new_screen_is_told(client):
+    """ショートカットは、いまどちらかを知らずに押される。画面は、開き直しても合っていないといけない。"""
+    client.post("/api/session/start", json={"file": str(client.file), "mute": True})
+    with client.websocket_connect("ws://127.0.0.1/ws/events", headers=UI) as ws:
+        if client.app_manager.state != "running":
+            wait_for(ws, lambda e: e.get("state") == "running")
+        for paused in (True, False, True):
+            assert client.post("/api/speak/toggle").status_code == 200
+            assert wait_for(ws, lambda e: e == {"type": "paused", "paused": paused})
+        with client.websocket_connect("ws://127.0.0.1/ws/events", headers=UI) as again:
+            assert again.receive_json()["state"] == "running"
+            assert again.receive_json() == {"type": "paused", "paused": True}
+
+
 def test_actions_without_a_session(client):
-    for path in ("session/stop", "speak/pause", "speak/resume", "speak/skip"):
+    for path in ("session/stop", "speak/pause", "speak/resume", "speak/toggle", "speak/skip"):
         assert client.post(f"/api/{path}").status_code == 409
     r = client.post("/api/session/start", json={"file": "C:/none.wav"})
     assert r.status_code == 400 and "ありません" in r.json()["detail"]

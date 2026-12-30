@@ -125,6 +125,14 @@ class Session:
     def skip(self) -> None:
         self._speaker.skip_current()
 
+    def change_tts(self, tts: dict[str, Any]) -> None:
+        """声と速さを変える。"""
+        self._speaker.change(tts)
+
+    @property
+    def paused(self) -> bool:
+        return self._speaker.paused
+
     @property
     def saved_voices(self) -> int:
         """音声を保存した文の数。"""

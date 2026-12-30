@@ -4,11 +4,15 @@ import Link from "next/link";
 import { type FormEvent, useEffect, useReducer, useRef, useState } from "react";
 import { type AudioApp, type Choice, appLabel, audioApps, startCapture } from "../lib/capture";
 import { invoke } from "@tauri-apps/api/core";
-import { type Duck, type EngineState, fetchDuck, post, watchEngine, watchEvents } from "../lib/engine";
+import {
+  type Duck, type EngineState, type Settings, type SettingsView,
+  fetchDuck, fetchSettings, post, reason, saveSettings, setHotkey, watchEngine, watchEvents,
+} from "../lib/engine";
 import { EMPTY, type Line, reduce } from "../lib/subtitles";
 import { clock } from "../lib/time";
 import { SetupPanel } from "./setup-panel";
 import { TermDialog } from "./term-dialog";
+import { SpeedSlider, VoicePicker } from "./voice-controls";
 import { VoicePanel } from "./voice-panel";
 
 const FILE_KEY = "livedub.file";
@@ -22,7 +26,7 @@ export default function MainPage() {
   const [file, setFile] = useState("");
   const [choice, setChoice] = useState<Choice | "">("");
   const [apps, setApps] = useState<AudioApp[]>([]);
-  const [paused, setPaused] = useState(false);
+  const [settings, setSettings] = useState<SettingsView | null>(null);
   const [failure, setFailure] = useState("");
   const [duck, setDuck] = useState<Duck | null>(null);
   const [follow, setFollow] = useState(true);
@@ -60,8 +64,14 @@ export default function MainPage() {
     if (duck) invoke("duck_set", duck).catch((e: unknown) => setFailure(String(e)));
   }, [duck]);
   useEffect(() => {
-    if (view.session !== "running") setPaused(false);
-  }, [view.session]);
+    if (port === null) return;
+    fetchSettings(port)
+      .then((s) => {
+        setSettings(s);
+        return setHotkey(s["hotkeys.pause_speak"]);
+      })
+      .catch((e: unknown) => setFailure(reason(e)));
+  }, [port]);
   useEffect(() => {
     if (follow && list.current) list.current.scrollTop = list.current.scrollHeight;
   }, [view.lines, view.partial, follow]);
@@ -92,9 +102,8 @@ export default function MainPage() {
     localStorage.setItem(DUCK_KEY, JSON.stringify(next));
     setDuck(next);
   };
-  const togglePause = async () => {
-    if (await send(paused ? "speak/resume" : "speak/pause")) setPaused(!paused);
-  };
+  const save = (values: Partial<Settings>) => run(async (p) => setSettings(await saveSettings(p, values)));
+  const hotkey = settings?.["hotkeys.pause_speak"];
 
   const lagLevel = view.lagSec === null ? "" : view.lagSec > 8 ? "fail" : view.lagSec > 4 ? "warn" : "ok";
   const problems = [
@@ -137,12 +146,23 @@ export default function MainPage() {
         ) : (
           <button type="button" onClick={() => void send("session/stop")}>停止</button>
         )}
-        <button type="button" disabled={view.session !== "running"} aria-pressed={paused} onClick={() => void togglePause()}>
-          {paused ? "読み上げを再開" : "読み上げを一時停止"}
+        <button type="button" disabled={view.session !== "running"} onClick={() => void send("speak/toggle")}>
+          {view.paused ? "読み上げを再開" : "読み上げを一時停止"}
+          {hotkey && <kbd>{hotkey}</kbd>}
         </button>
       </form>
+      <div className="tuning">
+        <label className="voice-choice">
+          <span>声</span>
+          <VoicePicker port={port} onFailure={setFailure} />
+        </label>
+        {settings && (
+          <SpeedSlider label="速さ" value={settings["tts.base_speed"]} range={settings.ranges["tts.base_speed"]}
+            onCommit={(v) => save({ "tts.base_speed": v })} />
+        )}
+      </div>
       {duck && choice !== "file" && (
-        <div className="duck">
+        <div className="tuning">
           <label className="check">
             <input type="checkbox" checked={duck.enabled} onChange={(e) => changeDuck({ ...duck, enabled: e.target.checked })} />
             <span>読み上げの間、元の音を下げる</span>
@@ -160,7 +180,7 @@ export default function MainPage() {
         <div><dt>状態</dt><dd>{port === null ? "起動中" : { stopped: "停止中", preparing: "準備中", running: "実行中" }[view.session]}</dd></div>
         <div><dt>遅れ</dt><dd className={lagLevel}>{view.lagSec === null ? "–" : `${view.lagSec.toFixed(1)} 秒`}</dd></div>
         <div><dt>たまり</dt><dd>{view.backlogSec === null ? "–" : `${view.backlogSec.toFixed(1)} 秒`}</dd></div>
-        <div><dt>速さ</dt><dd>{view.speed === null ? "–" : `${view.speed.toFixed(2)} 倍`}</dd></div>
+        <div><dt>いまの速さ</dt><dd>{view.speed === null ? "–" : `${view.speed.toFixed(2)} 倍`}</dd></div>
       </dl>
       {port !== null && idle && view.voice && <VoicePanel key={view.voice.session} port={port} {...view.voice} />}
       {problems.map((p) => <p key={p} className="message fail" role="alert">{p}</p>)}

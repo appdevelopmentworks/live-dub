@@ -22,11 +22,12 @@ from pydantic import BaseModel
 from .. import __version__, history
 from ..check import run_checks, to_json
 from ..config import Config, ConfigError
-from ..engines.base import EngineError, EngineUnavailable
+from ..engines.base import EngineError, EngineUnavailable, TtsStyle, pick_style
 from ..exports import ExportError, downloads_dir, export_dir, write
 from ..glossary import GlossaryError, parse_csv, term, to_csv
-from ..services import list_models, status
-from ..settings import EDITABLE, current
+from ..playback import output_devices
+from ..services import list_models, list_styles, status
+from ..settings import check_value, current, ranges
 from ..sources.live import decode
 from .control import Cue
 from .hub import Hub
@@ -41,6 +42,10 @@ class TermBody(BaseModel):
     ja: str
     note: str | None = None  # None なら、今のメモを残す
     instead_of: str = ""  # 英語を直すときの、直す前の語
+
+
+class PreviewBody(BaseModel):
+    fastest: bool = False  # 「最大の速さ」で読む
 
 
 class StartBody(BaseModel):
@@ -85,6 +90,17 @@ def create_app(config: Config, manager: SessionManager | None = None, hub: Hub |
         except EngineError as e:
             raise HTTPException(503, str(e)) from e
 
+    def attempt(action: Callable[[], Any]) -> Any:
+        """停止している間だけできる、エンジンを試す操作。"""
+        try:
+            return action()
+        except Busy as e:
+            raise HTTPException(409, str(e)) from e
+        except EngineUnavailable as e:
+            raise HTTPException(503, str(e)) from e
+        except EngineError as e:
+            raise HTTPException(400, str(e)) from e
+
     @app.get("/api/health")
     def health() -> dict[str, Any]:
         return {"ok": True, "version": __version__}
@@ -115,6 +131,11 @@ def create_app(config: Config, manager: SessionManager | None = None, hub: Hub |
     def resume() -> dict[str, Any]:
         return act(manager.resume)
 
+    @app.post("/api/speak/toggle")
+    def toggle() -> dict[str, Any]:
+        """一時停止と再開を切り替える（ショートカットを受けた Rust が呼ぶ）。"""
+        return act(manager.toggle_pause)
+
     @app.post("/api/speak/skip")
     def skip() -> dict[str, Any]:
         return act(manager.skip)
@@ -131,12 +152,21 @@ def create_app(config: Config, manager: SessionManager | None = None, hub: Hub |
 
     @app.get("/api/settings")
     def settings() -> dict[str, Any]:
-        return current(config) | {"downloads_dir": str(downloads_dir())}  # export.dir が空のときの書き出し先
+        # downloads_dir は、export.dir が空のときの書き出し先
+        return current(config) | {"downloads_dir": str(downloads_dir()), "ranges": ranges(config)}
 
     @app.put("/api/settings")
     def change_settings(body: dict[str, Any]) -> dict[str, Any]:
-        if unknown := set(body) - set(EDITABLE):
-            raise HTTPException(400, f"変えられない設定です: {'、'.join(sorted(unknown))}")
+        try:
+            for key, value in body.items():
+                check_value(key, value)
+        except ConfigError as e:
+            raise HTTPException(400, str(e)) from e
+        if "tts.speaker_name" in body or "tts.style_name" in body:
+            speaker, style = (body.get(f"tts.{k}", config["tts"][k]) for k in ("speaker_name", "style_name"))
+            attempt(lambda: pick_style(list_styles(config), speaker, style))
+        if (device := body.get("tts.output_device")) and device not in output_devices():
+            raise HTTPException(400, f"音の出力先「{device}」が見つかりません")
         if "llm.model" in body and body["llm.model"] not in [m["name"] for m in models()]:
             raise HTTPException(400, f"使えないモデルです: {body['llm.model']}")
         folder = body.get("export.dir")
@@ -154,14 +184,30 @@ def create_app(config: Config, manager: SessionManager | None = None, hub: Hub |
 
     @app.post("/api/llm/try")
     def try_llm() -> dict[str, Any]:
+        return attempt(manager.try_llm)
+
+    @app.get("/api/tts/speakers")
+    def speakers() -> dict[str, Any]:
+        """選べる声と、いま使う声（選んだ声が消えていたら null）。"""
+        found, tts = attempt(lambda: list_styles(config)), config["tts"]
+
+        def names(s: TtsStyle) -> dict[str, str]:
+            return {"speaker_name": s.speaker_name, "style_name": s.style_name}
         try:
-            return manager.try_llm()
-        except Busy as e:
-            raise HTTPException(409, str(e)) from e
-        except EngineUnavailable as e:
-            raise HTTPException(503, str(e)) from e
-        except EngineError as e:
-            raise HTTPException(400, str(e)) from e
+            now = names(pick_style(found, tts["speaker_name"], tts["style_name"]))
+        except EngineError:
+            now = None
+        return {"current": now, "voices": [names(s) for s in found]}
+
+    @app.get("/api/tts/devices")
+    def devices() -> dict[str, Any]:
+        return {"current": config["tts"]["output_device"], "devices": output_devices()}
+
+    @app.post("/api/tts/preview")
+    def preview(body: PreviewBody) -> dict[str, Any]:
+        """選んだ声で試しに読む。読み終わったら返る。"""
+        attempt(lambda: manager.preview_voice(body.fastest))
+        return {"ok": True}
 
     @app.post("/api/sessions/{session_id}/voice")
     def voice(session_id: int) -> dict[str, Any]:
@@ -248,6 +294,7 @@ def create_app(config: Config, manager: SessionManager | None = None, hub: Hub |
         await ws.accept()
         q = hub.subscribe()
         await ws.send_json({"type": "session", "state": manager.state})
+        await ws.send_json({"type": "paused", "paused": manager.paused})
         if voice := manager.voice:
             await ws.send_json(voice)
 

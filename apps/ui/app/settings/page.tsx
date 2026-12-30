@@ -4,9 +4,11 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import {
   type EngineState, type Models, type Settings, type SettingsView, type Trial,
-  fetchModels, fetchSettings, pickFolder, reason, saveSettings, tryModel, watchEngine,
+  fetchDevices, fetchModels, fetchSettings, pickFolder, previewVoice, reason, saveSettings, setHotkey, tryModel, watchEngine,
 } from "../../lib/engine";
 import { GlossaryPanel } from "../glossary-panel";
+import { CheckField, HotkeyField, NumberField } from "../setting-fields";
+import { SpeedSlider, VoicePicker } from "../voice-controls";
 
 export default function SettingsPage() {
   const [engine, setEngine] = useState<EngineState>({ status: "starting" });
@@ -14,6 +16,8 @@ export default function SettingsPage() {
   const [models, setModels] = useState<Models | null>(null);
   const [trial, setTrial] = useState<Trial | null>(null);
   const [trying, setTrying] = useState(false);
+  const [devices, setDevices] = useState<string[]>([]);
+  const [reading, setReading] = useState(false);
   const [failure, setFailure] = useState("");
   const port = engine.status === "ready" ? engine.port : null;
 
@@ -23,6 +27,7 @@ export default function SettingsPage() {
     setFailure("");
     try {
       setSettings(await fetchSettings(port));
+      setDevices((await fetchDevices(port)).devices);
       setModels(await fetchModels(port));
     } catch (e) {
       setFailure(reason(e));
@@ -30,14 +35,40 @@ export default function SettingsPage() {
   }, [port]);
   useEffect(() => void load(), [load]);
 
-  const save = async (values: Partial<Settings>) => {
-    if (port === null) return;
+  const save = async (values: Partial<Settings>): Promise<boolean> => {
+    if (port === null) return false;
     setFailure("");
     try {
       setSettings(await saveSettings(port, values));
       if ("llm.model" in values) setTrial(null);
+      return true;
     } catch (e) {
       setFailure(reason(e));
+      return false;
+    }
+  };
+  const saveHotkey = async (keys: string): Promise<boolean> => {
+    setFailure("");
+    try {
+      await setHotkey(keys); // 使えないキーなら、ここで断られる
+    } catch (e) {
+      setFailure(reason(e));
+      return false;
+    }
+    if (await save({ "hotkeys.pause_speak": keys })) return true;
+    if (settings) await setHotkey(settings["hotkeys.pause_speak"]).catch(() => {});
+    return false;
+  };
+  const read = async (fastest: boolean) => {
+    if (port === null) return;
+    setReading(true);
+    setFailure("");
+    try {
+      await previewVoice(port, fastest);
+    } catch (e) {
+      setFailure(reason(e));
+    } finally {
+      setReading(false);
     }
   };
   const attempt = async () => {
@@ -64,6 +95,9 @@ export default function SettingsPage() {
     }
   };
 
+  const number = (key: keyof SettingsView["ranges"]) => ({
+    value: settings![key], range: settings!.ranges[key], onSave: (v: number) => save({ [key]: v }),
+  });
   const current = settings?.["llm.model"] ?? "";
   const installed = models?.models.some((m) => m.name === current) ?? false;
   return (
@@ -85,7 +119,7 @@ export default function SettingsPage() {
         <div className="row">
           <select aria-label="翻訳モデル" value={current} disabled={!models || trying}
             onChange={(e) => void save({ "llm.model": e.target.value })}>
-            {current && !installed && <option value={current} disabled>{current}（入っていません）</option>}
+            {current && !installed && <option value={current} disabled>{current}{models && "（入っていません）"}</option>}
             {models?.models.map((m) => <option key={m.name} value={m.name}>{m.name}（{m.size_gb} GB）</option>)}
           </select>
           <button type="button" className="primary" disabled={!installed || trying} onClick={() => void attempt()}>
@@ -107,7 +141,97 @@ export default function SettingsPage() {
             ))}
           </ul>
         )}
+        {settings && <>
+          <div className="field">
+            <label htmlFor="llm-style">文体</label>
+            <span className="value">
+              <select id="llm-style" value={settings["llm.style"]} onChange={(e) => void save({ "llm.style": e.target.value as Settings["llm.style"] })}>
+                <option value="desu_masu">です・ます</option>
+                <option value="da_dearu">だ・である</option>
+              </select>
+            </span>
+            <p className="detail">訳の語尾です。次の「開始」から効きます。</p>
+          </div>
+          <NumberField label="文脈に入れる文の数" unit="文" step={1} {...number("llm.context_pairs")}>
+            直前の文と訳を、参考として翻訳に渡す数です。増やすと「それ」などの訳が合いやすくなりますが、翻訳に時間がかかることがあります
+          </NumberField>
+        </>}
       </section>
+
+      {settings && <>
+        <section>
+          <h2>読み上げ</h2>
+          <p className="detail">声と速さは、動いている間に変えても、次に合成する文から変わります。はじめて使う声は読み込みに時間がかかるので、最初の1文が3秒ほど遅れます。</p>
+          <div className="field">
+            <span>声</span>
+            <span className="value"><VoicePicker port={port} disabled={reading} onFailure={setFailure} /></span>
+          </div>
+          <div className="tuning">
+            <SpeedSlider label="基本の速さ" value={settings["tts.base_speed"]} range={settings.ranges["tts.base_speed"]}
+              onCommit={(v) => save({ "tts.base_speed": v })} />
+            <SpeedSlider label="最大の速さ" value={settings["tts.max_speed"]} range={settings.ranges["tts.max_speed"]}
+              onCommit={(v) => save({ "tts.max_speed": v })} />
+          </div>
+          <p className="detail">遅れてくると、基本の速さから最大の速さまで自動で上げて追いつきます。最大を下げると聞き取りやすくなりますが、要約や省略が増えます（初期値 {settings.ranges["tts.base_speed"].initial} 倍、{settings.ranges["tts.max_speed"].initial} 倍）。</p>
+          <div className="field">
+            <label htmlFor="tts-device">音の出力先</label>
+            <span className="value">
+              <select id="tts-device" value={settings["tts.output_device"]} disabled={reading} onChange={(e) => void save({ "tts.output_device": e.target.value })}>
+                <option value="">Windows の既定の出力</option>
+                {settings["tts.output_device"] && !devices.includes(settings["tts.output_device"]) && (
+                  <option value={settings["tts.output_device"]} disabled>{settings["tts.output_device"]}（見つかりません）</option>
+                )}
+                {[...new Set(devices)].map((d) => <option key={d} value={d}>{d}</option>)}
+              </select>
+            </span>
+            <p className="detail">次の「開始」から効きます。LiveDub を開いた後につないだ機器は、開き直すと出ます。</p>
+          </div>
+          <div className="row">
+            <button type="button" className="primary" disabled={reading} onClick={() => void read(false)}>{reading ? "読んでいます…" : "試しに読む"}</button>
+            <button type="button" disabled={reading} onClick={() => void read(true)}>最大の速さで読む</button>
+          </div>
+        </section>
+
+        <section>
+          <h2>文字起こし</h2>
+          <p className="detail">次の「開始」から効きます。</p>
+          <NumberField label="区切りにする無音の長さ" unit="秒" step={0.05} scale={1000} {...number("vad.silence_end_ms")}>
+            短くすると遅れは減りますが、文の途中で切れやすくなります
+          </NumberField>
+          <NumberField label="いちばん長い区切り" unit="秒" step={0.5} {...number("vad.max_segment_sec")}>
+            間を空けずに話し続けるとき、この長さで切ります。短くすると遅れは減りますが、文の途中で切れやすくなります
+          </NumberField>
+          <CheckField label="話している途中の字幕を出す" checked={settings["asr.partial_enabled"]} onSave={(v) => save({ "asr.partial_enabled": v })} />
+        </section>
+
+        <section>
+          <h2>遅れの制御</h2>
+          <p className="detail">次の「開始」から効きます。</p>
+          <NumberField label="要約に切り替える遅れ" unit="秒" step={0.5} {...number("pacing.summary_lag_sec")}>
+            遅れがこれを超えそうになると、要点だけの短い訳にします。小さくすると追いつきやすくなりますが、細部が落ちます
+          </NumberField>
+          <CheckField label="追いつけないときは、古い文の読み上げを飛ばす" checked={settings["pacing.skip_enabled"]} onSave={(v) => save({ "pacing.skip_enabled": v })}>
+            オフにすると全部の文を読みますが、遅れが増え続けることがあります。飛ばした文も字幕には残ります。
+          </CheckField>
+          {settings["pacing.skip_enabled"] && (
+            <NumberField label="飛ばし始める遅れ" unit="秒" step={1} {...number("pacing.max_lag_sec")}>
+              小さくすると遅れは短く収まりますが、読まれない文が増えます
+            </NumberField>
+          )}
+        </section>
+
+        <section>
+          <h2>元の音</h2>
+          <NumberField label="戻すまでの時間" unit="秒" step={0.1} scale={1000} {...number("duck.release_ms")}>
+            読み終わってから、下げた音を元に戻し始めるまでの時間です。短くすると英語が早く戻りますが、文と文の間で音量が上下しやすくなります。次の「開始」から効きます
+          </NumberField>
+        </section>
+
+        <section>
+          <h2>ショートカット</h2>
+          <HotkeyField label="読み上げの一時停止と再開" value={settings["hotkeys.pause_speak"]} onSave={saveHotkey} />
+        </section>
+      </>}
 
       {port !== null && <GlossaryPanel port={port} />}
 
