@@ -207,7 +207,7 @@ system の最後に次を足し、`budget` を通常の 6 割にする。
 ```
 POST /audio_query?speaker={style_id}&text={訳}
   → 返ってきた AudioQuery に次を上書き
-     speedScale        = いまの読む速さ（初期値 1.4）
+     speedScale        = いまの読む速さ（初期値 1.5）
      prePhonemeLength  = 0.05   # 効く。ただし 0 でも約 0.18 秒の無音が残る
      postPhonemeLength = 0.05   # 効く。ただし 0 でも約 0.21 秒の無音が残る
      intonationScale   = 1.0    # AivisSpeech では「感情の強さ」の意味
@@ -251,8 +251,8 @@ POST /synthesis?speaker={style_id}   body: AudioQuery
 
 | 段階 | 条件 | すること |
 |---|---|---|
-| 0 ふつう | backlog ≤ 3 秒 | 速さは `base_speed`（1.4） |
-| 1 速める | 3 秒 < backlog ≤ 6 秒 | 速さを backlog 1 秒ごとに 0.08 上げる（最大 `max_speed` 1.5）。合成のときに決める |
+| 0 ふつう | backlog ≤ 3 秒 | 速さは `base_speed`（1.5） |
+| 1 速める | 3 秒 < backlog ≤ 6 秒 | 速さを backlog 1 秒ごとに 0.08 上げる（最大 `max_speed` 1.7）。合成のときに決める |
 | 2 縮める | lag_est > 6 秒 または backlog > 8 秒 | 次に翻訳する文から要約訳（§6.3）。速さは `max_speed` |
 | 3 飛ばす | lag_est > 12 秒（`max_lag_sec`） | まだ合成していない古い文を、lag_est が 6 秒を切るまで飛ばす。飛ばした文は字幕に「（読み上げを省略）」と出す。再生中の文は止めない |
 
@@ -293,3 +293,4 @@ POST /synthesis?speaker={style_id}   body: AudioQuery
 | 2026-12-29 | `min_segment_ms` | 400 → 300 | 講座の「Free.」（約 0.3 秒）が捨てられていた。11 分の講座で、300 にすると「free」「data」の2つが増え、余計な文字は増えなかった。咳やクリック音の多い音ではまだ試していない |
 | 2026-12-30 | `ja_chars_per_sec` | 6.0 → 6.5 | 4つのセッションの実測が 6.4〜6.7 字／秒。6.0 では読み上げの長さを1割弱長く見積もっていた |
 | 2026-12-30 | `base_speed` | 1.25 → 1.4 | M6 で 1.5 倍まで 10 文とも聞き取れた。遅れの中央値は2回とも 0.1〜0.3 秒短くなったが、ばらつきと同じくらいで、はっきりした効果とは言えない（measurements.md） |
+| 2026-12-30 | `base_speed`、`max_speed` | 1.4、1.5 → 1.5、1.7 | M6 で 1.6 倍と 1.7 倍も 10 文とも聞き取れた。60 秒を交互に2回ずつ流し、遅れの中央値は 2.89 → 2.33 秒、2.94 → 2.50 秒。9割と最大はほとんど変わらない（measurements.md） |
